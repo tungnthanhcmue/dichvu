@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Quản Lý Phí Dịch Vụ &amp; Sạc Xe Điện - KTX HCMUE</title>
-  <link rel="stylesheet" href="./style.css?v=5.7.0">
+  <link rel="stylesheet" href="./style.css?v=5.8.0">
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
 <body>
@@ -948,8 +948,9 @@
               <label for="inpAdminGasExecUrl">URL Web App Google Apps Script (kết thúc bằng <code>/exec</code>)</label>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <input type="url" id="inpAdminGasExecUrl" class="form-control" style="flex:1;min-width:260px;" placeholder="https://script.google.com/macros/s/AKfycb.../exec">
-                <button type="button" class="btn btn-primary btn-sm" id="btnAdminSaveGasUrl" onclick="adminSaveAndTestGasUrl()">⚡ Kiểm tra tốc độ &amp; Kết nối</button>
-                <button type="button" class="btn btn-outline btn-sm" onclick="adminDownloadEmbeddedAppJs()">📥 Xuất tệp app.js đã nhúng Link API</button>
+                <button type="button" class="btn btn-primary btn-sm" id="btnAdminSaveGasUrl" onclick="adminSaveAndTestGasUrl()">⚡ Lưu &amp; Kết nối ngay</button>
+                <button type="button" class="btn btn-success btn-sm" onclick="adminDownloadConfigJs()">📥 Tải config.js (Lưu vĩnh viễn trên GitHub)</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="adminDownloadEmbeddedAppJs()">📥 Tải app.js đã nhúng Link</button>
               </div>
               <div id="uiAdminApiLatencyMsg" style="font-size:12px;color:var(--muted);margin-top:6px;"></div>
             </div>
@@ -1534,7 +1535,7 @@
 
   <div id="toast" class="toast"></div>
 
-  <script src="./config.js?v=5.7.0"></script>
-  <script src="./app.js?v=5.7.0"></script>
+  <script src="./config.js?v=5.8.0"></script>
+  <script src="./app.js?v=5.8.0"></script>
 </body>
 </html>

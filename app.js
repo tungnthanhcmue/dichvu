@@ -102,19 +102,24 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     let _confirmResolver = null;
     function openConfirmModal(msg) {
       document.getElementById('confirmModalMsg').textContent = msg;
-      document.getElementById('confirmModal').classList.add('show');
+      $cls('confirmModal').add('show');
       return new Promise(resolve => { _confirmResolver = resolve; });
     }
     function resolveConfirmModal(ok) {
-      document.getElementById('confirmModal').classList.remove('show');
+      $cls('confirmModal').remove('show');
       if (_confirmResolver) {
         const fn = _confirmResolver;
         _confirmResolver = null;
         fn(ok);
       }
     }
+    function $cls(id) {
+      const el = document.getElementById(id);
+      return el ? el.classList : { add(){}, remove(){}, toggle(){}, contains(){ return false; } };
+    }
+    let _LAST_LOGIN_CREDS = null;
     function closeModal(id) {
-      document.getElementById(id).classList.remove('show');
+      $cls(id).remove('show');
     }
 
     function isGasEnv() {
@@ -168,7 +173,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       document.getElementById('inpCurPass').value = '';
       document.getElementById('inpNewPass').value = '';
       document.getElementById('inpNewPassConfirm').value = '';
-      document.getElementById('changePasswordModal').classList.add('show');
+      $cls('changePasswordModal').add('show');
     }
 
     async function submitChangeMyPassword() {
@@ -746,10 +751,10 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
 
     /* ================= ĐĂNG NHẬP ================= */
     function switchLoginMode(mode) {
-      document.getElementById('tabModePass').classList.toggle('active', mode === 'pass');
-      document.getElementById('tabModeOtp').classList.toggle('active', mode === 'otp');
-      document.getElementById('passGroup').classList.toggle('hidden', mode !== 'pass');
-      document.getElementById('otpGroup').classList.toggle('hidden', mode !== 'otp');
+      $cls('tabModePass').toggle('active', mode === 'pass');
+      $cls('tabModeOtp').toggle('active', mode === 'otp');
+      $cls('passGroup').toggle('hidden', mode !== 'pass');
+      $cls('otpGroup').toggle('hidden', mode !== 'otp');
     }
 
     function applyInitialDataPayload(res, saveCache = true) {
@@ -775,8 +780,8 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
 
       rebuildFastIndexes();
 
-      document.getElementById('loginScreen').classList.add('hidden');
-      document.getElementById('mainApp').classList.remove('hidden');
+      $cls('loginScreen').add('hidden');
+      $cls('mainApp').remove('hidden');
 
       applyRoleUI();
       rebuildDatalists();
@@ -838,6 +843,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       const btn = document.getElementById('btnLoginPass');
       const origTxt = btn ? btn.textContent : 'Đăng nhập';
       if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang đăng nhập...'; }
+      _LAST_LOGIN_CREDS = { email, password };
       try {
         const res = await apiCall('loginPassword', { email, password });
         if (!res.ok) return showToast(res.message);
@@ -901,8 +907,8 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       if (_idleTimer) clearTimeout(_idleTimer);
       safeStorageRemove(TOKEN_KEY);
       try { sessionStorage.removeItem(SNAPSHOT_CACHE_KEY); } catch (e) {}
-      document.getElementById('mainApp').classList.add('hidden');
-      document.getElementById('loginScreen').classList.remove('hidden');
+      $cls('mainApp').add('hidden');
+      $cls('loginScreen').remove('hidden');
       if (oldTok && !skipServerCall && oldTok !== 'BOOTSTRAP_ADMIN_LOCAL') {
         try {
           await apiCall('logoutSession', {});
@@ -943,28 +949,29 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
 
     function applyRoleUI() {
       const role = STATE.user.vaiTro;
-      document.getElementById('uiUserName').textContent = STATE.user.hoTen;
-      document.getElementById('uiUserEmail').textContent = STATE.user.email;
-      document.getElementById('uiUserRole').textContent = ROLE_NAMES[role] || role;
-      document.getElementById('uiMailQuota').textContent = STATE.mailQuota;
-      document.getElementById('uiTodayStr').textContent = STATE.todayStr;
+      const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+      setTxt('uiUserName', STATE.user.hoTen);
+      setTxt('uiUserEmail', STATE.user.email);
+      setTxt('uiUserRole', ROLE_NAMES[role] || role);
+      setTxt('uiMailQuota', STATE.mailQuota);
+      setTxt('uiTodayStr', STATE.todayStr);
 
       const isLimitedStaff = role === 'nhan_vien' || role === 'nguoi_thanh_toan';
       const isAdmin = role === 'admin';
       const isKeToan = role === 'ke_toan';
       const canPay = canCurrentUserConfirmPayment();
 
-      document.getElementById('navRooms').classList.toggle('hidden', isLimitedStaff);
-      document.getElementById('navReport').classList.toggle('hidden', role === 'nhan_vien');
-      document.getElementById('navSettings').classList.toggle('hidden', !isAdmin);
-      document.getElementById('navUsers').classList.toggle('hidden', !isAdmin);
+      $cls('navRooms').toggle('hidden', isLimitedStaff);
+      $cls('navReport').toggle('hidden', role === 'nhan_vien');
+      $cls('navSettings').toggle('hidden', !isAdmin);
+      $cls('navUsers').toggle('hidden', !isAdmin);
 
-      document.getElementById('btnAddVehicle').classList.toggle('hidden', isLimitedStaff);
-      document.getElementById('btnSendReminders').classList.toggle('hidden', isLimitedStaff);
-      document.getElementById('btnAddStudent').classList.toggle('hidden', isLimitedStaff);
-      document.getElementById('btnInstallSyncTrigger').classList.toggle('hidden', isLimitedStaff);
-      document.getElementById('btnRestoreDeletedSv').classList.toggle('hidden', !(isAdmin || isKeToan));
-      document.getElementById('btnExportTx').classList.toggle('hidden', role === 'nhan_vien');
+      $cls('btnAddVehicle').toggle('hidden', isLimitedStaff);
+      $cls('btnSendReminders').toggle('hidden', isLimitedStaff);
+      $cls('btnAddStudent').toggle('hidden', isLimitedStaff);
+      $cls('btnInstallSyncTrigger').toggle('hidden', isLimitedStaff);
+      $cls('btnRestoreDeletedSv').toggle('hidden', !(isAdmin || isKeToan));
+      $cls('btnExportTx').toggle('hidden', role === 'nhan_vien');
 
       const btnPayBatch = document.getElementById('btnBatchConfirmPay');
       if (btnPayBatch) btnPayBatch.classList.toggle('hidden', !canPay);
@@ -996,7 +1003,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     function switchTab(tabId) {
       _ACTIVE_TAB_ID = tabId;
       document.querySelectorAll('.tab-pane').forEach(el => el.classList.add('hidden'));
-      document.getElementById(tabId).classList.remove('hidden');
+      $cls(tabId).remove('hidden');
       document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
       renderTabIfDirty(tabId);
     }
@@ -1017,16 +1024,16 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       const isMonthlyVehicleOrEv = isNoiTru || isNgoai || isCharging;
       const isAnyVehicle = isMonthlyVehicleOrEv || loai === 'XE_LUOT';
 
-      document.getElementById('grpBaiNoiTru').classList.toggle('hidden', !isNoiTru);
-      document.getElementById('grpSoTheXe').classList.toggle('hidden', !isMonthlyVehicleOrEv);
-      document.getElementById('grpBienSo').classList.toggle('hidden', !isAnyVehicle);
-      document.getElementById('btnAutoCardTx').classList.toggle('hidden', isCharging);
+      $cls('grpBaiNoiTru').toggle('hidden', !isNoiTru);
+      $cls('grpSoTheXe').toggle('hidden', !isMonthlyVehicleOrEv);
+      $cls('grpBienSo').toggle('hidden', !isAnyVehicle);
+      $cls('btnAutoCardTx').toggle('hidden', isCharging);
 
       // Hộp thu kèm sạc xe điện chỉ hiện khi đang lập phiếu gửi xe nội trú
-      document.getElementById('evAddonWrap').classList.toggle('hidden', !isNoiTru);
+      $cls('evAddonWrap').toggle('hidden', !isNoiTru);
       if (!isNoiTru) {
         document.getElementById('chkThuKemSac').checked = false;
-        document.getElementById('evAddonFields').classList.add('hidden');
+        $cls('evAddonFields').add('hidden');
       }
 
       const defaultPrice = getDefaultPriceForType(isNoiTru ? document.getElementById('txBaiNoiTru').value : loai);
@@ -1103,9 +1110,9 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       document.querySelectorAll('.mode-pill').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
 
       const isPeriod = mode !== 'LE';
-      document.getElementById('grpTuNgay').classList.toggle('hidden', !isPeriod);
-      document.getElementById('grpDenNgay').classList.toggle('hidden', !isPeriod);
-      document.getElementById('grpHocKy').classList.toggle('hidden', mode !== 'HOC_KY');
+      $cls('grpTuNgay').toggle('hidden', !isPeriod);
+      $cls('grpDenNgay').toggle('hidden', !isPeriod);
+      $cls('grpHocKy').toggle('hidden', mode !== 'HOC_KY');
 
       const slInput = document.getElementById('txSoLuong');
       const lblSl = document.getElementById('lblSoLuong');
@@ -1203,7 +1210,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
 
     function onToggleBundledCharging() {
       const checked = document.getElementById('chkThuKemSac').checked;
-      document.getElementById('evAddonFields').classList.toggle('hidden', !checked);
+      $cls('evAddonFields').toggle('hidden', !checked);
       if (checked) {
         if (!document.getElementById('txSacTuNgay').value) {
           document.getElementById('txSacTuNgay').value = todayIso();
@@ -1229,7 +1236,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       const dg = Math.max(0, Number(document.getElementById('txDonGia').value) || 0);
       let total = Math.round(sl * dg);
 
-      const bundledSac = !document.getElementById('evAddonWrap').classList.contains('hidden') && document.getElementById('chkThuKemSac').checked;
+      const bundledSac = !$cls('evAddonWrap').contains('hidden') && document.getElementById('chkThuKemSac').checked;
       if (bundledSac) {
         const slSac = parseMonthQtyClient(document.getElementById('txSoThangSac').value, 1);
         const dgSac = Math.max(0, Number(document.getElementById('txDonGiaSac').value) || 0);
@@ -1263,14 +1270,14 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
         const vCat = canonVehCat(veh.phanLoaiXe);
         if (vCat === 'XE_NOI_TRU_T' || vCat === 'XE_NOI_TRU_S') {
           document.getElementById('txLoai').value = 'XE_NOI_TRU';
-          document.getElementById('grpBaiNoiTru').classList.remove('hidden');
-          document.getElementById('evAddonWrap').classList.remove('hidden');
+          $cls('grpBaiNoiTru').remove('hidden');
+          $cls('evAddonWrap').remove('hidden');
           document.getElementById('txBaiNoiTru').value = vCat;
           document.getElementById('lblSoTheXe').textContent = `Số thẻ xe (${formatRangeText(vCat)}) *`;
         } else if (['XE_NGOAI_1', 'XE_NGOAI_2', 'XE_NGOAI_3', 'XE_NGOAI_4'].includes(canonVehCat(veh.phanLoaiXe))) {
           document.getElementById('txLoai').value = veh.phanLoaiXe;
-          document.getElementById('grpBaiNoiTru').classList.add('hidden');
-          document.getElementById('evAddonWrap').classList.add('hidden');
+          $cls('grpBaiNoiTru').add('hidden');
+          $cls('evAddonWrap').add('hidden');
           document.getElementById('lblSoTheXe').textContent = `Số thẻ xe ngoài (${formatRangeText(veh.phanLoaiXe)}) *`;
         }
 
@@ -1401,8 +1408,8 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
 
       const banner = document.getElementById('entityPaidBanner');
       const histBox = document.getElementById('inlineHistoryBox');
-      banner.classList.add('hidden');
-      histBox.classList.add('hidden');
+      if (banner) banner.classList.add('hidden');
+      if (histBox) histBox.classList.add('hidden');
 
       let matchedTxs = [];
       const isVehOrSac = ['XE_NOI_TRU', 'SAC_DIEN', 'XE_NGOAI_1', 'XE_NGOAI_2', 'XE_NGOAI_3', 'XE_NGOAI_4'].includes(loai);
@@ -1415,7 +1422,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
           )
         );
         if (veh) {
-          banner.classList.remove('hidden');
+          if (banner) banner.classList.remove('hidden');
           const isFree = isFreeGuestType(veh.phanLoaiXe);
           const hanText = isFree ? 'Không hết hạn (Miễn phí 0đ)' : (veh.thuDenNgay || 'Chưa đóng');
           const evPart = veh.laXeDien
@@ -1442,7 +1449,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       } else if (mssv) {
         const sv = STATE.students.find(s => s.mssv.toLowerCase() === mssv);
         if (sv) {
-          banner.classList.remove('hidden');
+          if (banner) banner.classList.remove('hidden');
           const rInfo = getRoomCardInfo(sv.phong);
           banner.innerHTML = `
             <div>
@@ -1456,7 +1463,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       }
 
       if (matchedTxs.length > 0) {
-        histBox.classList.remove('hidden');
+        if (histBox) histBox.classList.remove('hidden');
         document.getElementById('inlineHistoryTitle').textContent = `Lịch sử phiếu thu gần đây (${matchedTxs.length} phiếu)`;
         document.getElementById('inlineHistoryBody').innerHTML = matchedTxs.slice(0, 8).map(t => {
           const isPending = t.trangThai === 'CHO_THANH_TOAN';
@@ -1482,7 +1489,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
         document.getElementById(id).value = '';
       });
       document.getElementById('chkThuKemSac').checked = false;
-      document.getElementById('evAddonFields').classList.add('hidden');
+      $cls('evAddonFields').add('hidden');
       document.getElementById('txTuNgay').value = todayIso();
       onServiceTypeChange();
     }
@@ -2051,7 +2058,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
           </tr>
         `).join('');
       }
-      document.getElementById('historyModal').classList.add('show');
+      $cls('historyModal').add('show');
     }
 
     function toggleAllVehCheckboxes(checked) {
@@ -2099,7 +2106,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
 
     function toggleVehModalEvFields() {
       const isEv = document.getElementById('vehLaXeDien').checked;
-      document.getElementById('vehEvFieldsWrap').classList.toggle('hidden', !isEv);
+      $cls('vehEvFieldsWrap').toggle('hidden', !isEv);
       if (isEv && (!document.getElementById('vehMucPhiSac').value || Number(document.getElementById('vehMucPhiSac').value) <= 0)) {
         document.getElementById('vehMucPhiSac').value = getDefaultPriceForType('SAC_DIEN');
       }
@@ -2118,7 +2125,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       toggleVehModalEvFields();
       onVehTypeModalChange();
       suggestNextCardInModal();
-      document.getElementById('vehicleModal').classList.add('show');
+      $cls('vehicleModal').add('show');
     }
 
     function suggestNextCardInModal() {
@@ -2206,7 +2213,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       document.getElementById('vehMucPhiSac').value = v.mucPhiSacThang || getDefaultPriceForType('SAC_DIEN');
       document.getElementById('vehSacDenNgay').value = vnToIso(v.sacDenNgay);
       toggleVehModalEvFields();
-      document.getElementById('vehicleModal').classList.add('show');
+      $cls('vehicleModal').add('show');
     }
 
     async function submitVehicleModal() {
@@ -2255,7 +2262,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       document.getElementById('cancelLyDo').value = '';
       document.getElementById('cancelVehInfoText').textContent =
         `Xác nhận hủy xe Số thẻ ${soTheXe} — Biển số ${bienSoXe} (${hoTen || 'Chủ xe'}). Xe sẽ chuyển sang trạng thái Đã hủy, lưu lại Ngày hủy và không bị tự động thêm lại từ DS Xe Cũ.`;
-      document.getElementById('cancelVehicleModal').classList.add('show');
+      $cls('cancelVehicleModal').add('show');
     }
 
     async function submitCancelVehicle() {
@@ -2340,7 +2347,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
 
     async function openDsXeCuModal() {
       const simXeBox = document.getElementById('demoDsXeCuSimBox'); if (simXeBox) simXeBox.classList.toggle('hidden', isGasEnv() || isSameOriginGatewayEnv());
-      document.getElementById('dsXeCuModal').classList.add('show');
+      $cls('dsXeCuModal').add('show');
       renderDsXeCuModalTable();
       if (!STATE.dsXeCuPreview || !STATE.dsXeCuPreview.length) {
         try {
@@ -2451,7 +2458,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       });
       document.getElementById('svGioiTinh').value = 'NAM';
       document.getElementById('svTrangThaiO').value = 'DANG_O';
-      document.getElementById('studentModal').classList.add('show');
+      $cls('studentModal').add('show');
     }
 
     function editStudent(mssv) {
@@ -2467,7 +2474,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       document.getElementById('svHanTuLanh').value = vnToIso(s.hanTuLanh);
       document.getElementById('svTrangThaiO').value = s.trangThaiO;
       document.getElementById('svGhiChu').value = s.ghiChu || '';
-      document.getElementById('studentModal').classList.add('show');
+      $cls('studentModal').add('show');
     }
 
     async function submitStudentModal() {
@@ -2661,6 +2668,13 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     }
 
     async function saveAppSettings() {
+      const inpApi = document.getElementById('inpAdminGasExecUrl');
+      if (inpApi && isDirectGasUrlBroad(inpApi.value)) {
+        persistGasUrlLocally(inpApi.value.trim().split('?')[0]);
+        if (STATE.token === 'BOOTSTRAP_ADMIN_LOCAL') {
+          return await adminSaveAndTestGasUrl();
+        }
+      }
       const payload = {};
       SETTING_KEYS.forEach(k => {
         const el = document.getElementById('set_' + k);
@@ -3001,10 +3015,10 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     function switchLoginPortalView(viewMode) {
       stopQrPolling();
       const isStudent = viewMode === 'STUDENT';
-      document.getElementById('btnPortalStaff').classList.toggle('active', !isStudent);
-      document.getElementById('btnPortalStudent').classList.toggle('active', isStudent);
-      document.getElementById('staffLoginPanel').classList.toggle('hidden', isStudent);
-      document.getElementById('studentLookupPanel').classList.toggle('hidden', !isStudent);
+      $cls('btnPortalStaff').toggle('active', !isStudent);
+      $cls('btnPortalStudent').toggle('active', isStudent);
+      $cls('staffLoginPanel').toggle('hidden', isStudent);
+      $cls('studentLookupPanel').toggle('hidden', !isStudent);
     }
 
     function quickFillStudentLookup(val) {
@@ -3017,7 +3031,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       const q = document.getElementById('pubInvoiceQuery').value.trim();
       const resBox = document.getElementById('pubLookupResultArea');
       const qrBox = document.getElementById('pubQrPaymentBox');
-      qrBox.classList.add('hidden');
+      if (qrBox) qrBox.classList.add('hidden');
       qrBox.innerHTML = '';
 
       if (!q) return showToast('Vui lòng nhập MSSV, Số thẻ xe, Biển số hoặc Mã phiếu thu.');
@@ -3170,7 +3184,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
                 <div style="font-size:13.5px;color:#047857;margin-top:4px;">Hạn mới đã cập nhật: <strong>${esc(res.hanMoi || 'Thành công')}</strong></div>
               </div>`;
           }
-          if (!document.getElementById('loginScreen').classList.contains('hidden')) {
+          if (!$cls('loginScreen').contains('hidden')) {
             const qVal = document.getElementById('pubInvoiceQuery').value.trim();
             if (qVal) {
               const listRes = await apiCall('publicLookupInvoices', { query: qVal });
@@ -3208,7 +3222,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
 
     function openAdminInvoiceQrModal(maGD) {
       document.getElementById('qrModalTitle').textContent = 'Mã VietQR Hóa Đơn ' + maGD;
-      document.getElementById('invoiceQrModal').classList.add('show');
+      $cls('invoiceQrModal').add('show');
       loadStudentInvoiceQr(maGD, 'qrModalBody');
     }
 
@@ -3311,13 +3325,13 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
 
     function switchBatchSource(src) {
       BATCH_ACTIVE_SOURCE = src;
-      document.getElementById('btnSrcExcel').classList.toggle('active', src === 'EXCEL');
-      document.getElementById('btnSrcOverdue').classList.toggle('active', src === 'OVERDUE');
-      document.getElementById('btnSrcNew').classList.toggle('active', src === 'NEW');
+      $cls('btnSrcExcel').toggle('active', src === 'EXCEL');
+      $cls('btnSrcOverdue').toggle('active', src === 'OVERDUE');
+      $cls('btnSrcNew').toggle('active', src === 'NEW');
 
-      document.getElementById('panelBatchExcel').classList.toggle('hidden', src !== 'EXCEL');
-      document.getElementById('panelBatchOverdue').classList.toggle('hidden', src !== 'OVERDUE');
-      document.getElementById('panelBatchNew').classList.toggle('hidden', src !== 'NEW');
+      $cls('panelBatchExcel').toggle('hidden', src !== 'EXCEL');
+      $cls('panelBatchOverdue').toggle('hidden', src !== 'OVERDUE');
+      $cls('panelBatchNew').toggle('hidden', src !== 'NEW');
 
       // Cập nhật gợi ý Bước 1 tùy theo chế độ
       const hintEl = document.getElementById('batchStep1ModeHint');
@@ -3377,7 +3391,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
 
     function onBatchPeriodConfigChange() {
       const cheDo = document.getElementById('batchCheDo').value;
-      document.getElementById('grpBatchHocKy').classList.toggle('hidden', cheDo !== 'HOC_KY');
+      $cls('grpBatchHocKy').toggle('hidden', cheDo !== 'HOC_KY');
       const slEl = document.getElementById('batchSoThang');
 
       if (cheDo === 'MOT_THANG') {
@@ -4702,7 +4716,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
 
     async function openDataSvModal() {
       const simSvBox = document.getElementById('demoDataSvSimBox'); if (simSvBox) simSvBox.classList.toggle('hidden', isGasEnv() || isSameOriginGatewayEnv());
-      document.getElementById('dataSvModal').classList.add('show');
+      $cls('dataSvModal').add('show');
       renderDataSvModalTable();
       if (!STATE.dataSvPreview || !STATE.dataSvPreview.length) {
         try {
@@ -4985,7 +4999,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     }
 
     function toggleRoomExcelBox() {
-      document.getElementById('roomExcelPasteBox').classList.toggle('hidden');
+      $cls('roomExcelPasteBox').toggle('hidden');
     }
 
     function fillSampleRoomExcel() {
@@ -5017,7 +5031,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       if (res.ok) {
         STATE.rooms = res.rooms;
         document.getElementById('roomExcelTextarea').value = '';
-        document.getElementById('roomExcelPasteBox').classList.add('hidden');
+        $cls('roomExcelPasteBox').add('hidden');
         rebuildDatalists();
         renderRoomsTab();
         renderStudents();
@@ -5027,7 +5041,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     function isDirectGasExecUrl(u) {
       const s = String(u || '').trim();
       if (!s || s === '__FORCE_DEMO__' || /DÁN_LINK|THAY_URL|PASTE_YOUR/i.test(s)) return false;
-      return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{15,}\/(exec|dev)(\?.*)?$/i.test(s);
+      return isDirectGasUrlBroad(s);
     }
 
     function getEffectiveGasApiUrl() {
@@ -5070,41 +5084,91 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       }
     }
 
+    function isDirectGasUrlBroad(u) {
+      const s = String(u || '').trim();
+      if (!s || s === '__FORCE_DEMO__' || /DÁN_LINK|THAY_URL|PASTE_YOUR/i.test(s)) return false;
+      return /^https:\/\/script\.google\.com\/(?:a\/macros\/[^/]+\/|a\/[^/]+\/macros\/|macros\/)s\/[A-Za-z0-9_-]{15,}\/(?:exec|dev)(?:\?.*)?$/i.test(s);
+    }
+
+    function persistGasUrlLocally(cleanUrl) {
+      try {
+        localStorage.setItem(ADMIN_GAS_URL_KEY, cleanUrl);
+        localStorage.setItem('KTX_HCMUE_FEE_GAS_API_URL_V5', cleanUrl);
+      } catch (e) {}
+    }
+
+    function adminDownloadConfigJs() {
+      const inp = document.getElementById('inpAdminGasExecUrl');
+      const targetUrl = ((inp && inp.value.trim()) || getEffectiveGasApiUrl()).split('?')[0];
+      if (!isDirectGasUrlBroad(targetUrl)) {
+        return showToast('Hãy dán link Web App (/exec) hợp lệ vào ô bên trên trước khi tải config.js.');
+      }
+      const cfgText = `/* Cấu hình cố định URL Google Apps Script cho toàn bộ thiết bị truy cập dichvu.ktxhcmue.com */\nwindow.KTX_CONFIG = {\n  GAS_API_URL: '${targetUrl}'\n};\n`;
+      const blob = new Blob([cfgText], { type: 'application/javascript;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'config.js';
+      a.click();
+      showToast('Đã tải tệp config.js! Hãy tải đè tệp config.js này lên GitHub để cố định vĩnh viễn cho mọi máy.');
+    }
+
     async function adminSaveAndTestGasUrl() {
       if (!STATE.user || STATE.user.vaiTro !== 'admin') return;
       const inp = document.getElementById('inpAdminGasExecUrl');
       const msg = document.getElementById('uiAdminApiLatencyMsg');
       const btn = document.getElementById('btnAdminSaveGasUrl');
       const raw = (inp ? inp.value : '').trim().split('?')[0];
-      if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/i.test(raw)) {
+      if (!isDirectGasUrlBroad(raw)) {
         showToast('Đường dẫn không hợp lệ. Hãy dán đúng link Web App kết thúc bằng /exec');
         if (msg) { msg.style.color = 'var(--danger)'; msg.textContent = 'URL phải có dạng https://script.google.com/macros/s/.../exec'; }
         return;
       }
       if (btn) btn.disabled = true;
       const t0 = Date.now();
-      if (msg) { msg.style.color = 'var(--primary)'; msg.textContent = '⚡ Đang đo tốc độ phản hồi máy chủ...'; }
+      if (msg) { msg.style.color = 'var(--primary)'; msg.textContent = '⚡ Đang kết nối và đồng bộ dữ liệu Google Sheets...'; }
       try {
-        try { localStorage.setItem(ADMIN_GAS_URL_KEY, raw); } catch (e) {}
+        persistGasUrlLocally(raw);
         updateAdminApiCardUi();
-        if (STATE.token === 'BOOTSTRAP_ADMIN_LOCAL') {
-          if (msg) {
-            msg.style.color = 'var(--success)';
-            msg.textContent = '✅ Đã lưu URL API! Hãy đăng xuất và đăng nhập lại bằng mật khẩu thật trên Google Sheets để tải dữ liệu.';
+
+        // Nếu đang ở phiên cấu hình lần đầu (BOOTSTRAP_ADMIN_LOCAL), tự động đăng nhập thật luôn bằng mật khẩu vừa nhập mà KHÔNG bắt đăng xuất!
+        if (STATE.token === 'BOOTSTRAP_ADMIN_LOCAL' && _LAST_LOGIN_CREDS && _LAST_LOGIN_CREDS.email && _LAST_LOGIN_CREDS.password) {
+          const authRes = await apiCall('loginPassword', _LAST_LOGIN_CREDS);
+          const ms = Date.now() - t0;
+          if (authRes && authRes.ok) {
+            STATE.token = authRes.token;
+            safeStorageSet(TOKEN_KEY, authRes.token);
+            if (authRes.initialData && authRes.initialData.ok) {
+              applyInitialDataPayload(authRes.initialData, true);
+            } else {
+              await refreshAllData(true);
+            }
+            switchTab('tabCollect');
+            showToast(`✅ Đã kết nối & tải dữ liệu Google Sheets thành công (${ms} ms)! Hãy tải tệp config.js đẩy lên GitHub để lưu vĩnh viễn cho mọi máy.`);
+            return;
+          } else {
+            if (msg) {
+              msg.style.color = 'var(--warning)';
+              msg.textContent = 'Đã lưu URL API trên trình duyệt này, nhưng mật khẩu vừa nhập chưa khớp sheet Users: ' + ((authRes && authRes.message) || '');
+            }
+            showToast('Đã lưu URL API! Vui lòng đăng nhập lại đúng mật khẩu trong sheet Users.');
+            setTimeout(() => logout(true), 1200);
+            return;
           }
-          showToast('Đã lưu URL API! Đang chuyển ra màn hình đăng nhập để xác thực với Google Sheets...');
-          setTimeout(() => logout(true), 1100);
-          return;
         }
-        const pingRes = await apiCall('adminPing', {});
+
+        const pingRes = await apiCall('ping', {});
         const ms = Date.now() - t0;
         if (pingRes && pingRes.ok) {
           if (msg) {
             msg.style.color = 'var(--success)';
-            msg.textContent = `✅ Kết nối thành công (${pingRes.version || 'OK'} • Độ trễ: ${ms} ms)!`;
+            msg.textContent = `✅ Đã lưu trên trình duyệt này (${pingRes.version || 'OK'} • ${ms} ms). Muốn lưu vĩnh viễn cho mọi máy/trình duyệt khác, hãy bấm "📥 Tải config.js" rồi đẩy đè lên GitHub!`;
           }
           showToast(`Đã lưu & kết nối API thành công (${ms} ms)!`);
-          await refreshAllData(true);
+          if (STATE.token === 'BOOTSTRAP_ADMIN_LOCAL') {
+            setTimeout(() => logout(true), 1000);
+          } else {
+            await refreshAllData(true);
+          }
         } else {
           throw new Error((pingRes && pingRes.message) || 'Phản hồi chưa hợp lệ.');
         }
@@ -5119,7 +5183,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       if (!STATE.user || STATE.user.vaiTro !== 'admin') return;
       const inp = document.getElementById('inpAdminGasExecUrl');
       const targetUrl = ((inp && inp.value.trim()) || getEffectiveGasApiUrl()).split('?')[0];
-      if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/i.test(targetUrl)) {
+      if (!isDirectGasUrlBroad(targetUrl)) {
         return showToast('Hãy dán link Web App (/exec) hợp lệ vào ô bên trên trước khi xuất tệp app.js.');
       }
       if (typeof window.__EXPORT_SELF_APP_JS__ === 'function') {
