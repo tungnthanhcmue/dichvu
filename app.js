@@ -1,9 +1,8 @@
 /* ==========================================================================
- * CẤU HÌNH LINK WEB APP GOOGLE APPS SCRIPT (V5.4 TURBO)
- * Cách 1: Dán link Web App (.../exec) vào DEFAULT_GAS_API_URL ở dòng 6 bên dưới.
- * Cách 2: Đăng nhập Admin -> vào Tab 5 Cài đặt -> Mục 0 để dán link & xuất tệp app.js tự động.
+ * CẤU HÌNH LINK WEB APP GOOGLE APPS SCRIPT (CHỈ ADD TRỰC TIẾP TRONG TỆP APP.JS)
+ * Hãy dán link Web App (kết thúc bằng /exec) của Code.gs vào GAS_API_URL bên dưới:
  * ========================================================================== */
-const DEFAULT_GAS_API_URL = 'https://script.google.com/macros/s/DÁN_LINK_WEB_APP_EXEC_CỦA_BẠN_VÀO_ĐÂY/exec';
+const GAS_API_URL = 'https://script.google.com/macros/s/DÁN_LINK_WEB_APP_EXEC_CỦA_BẠN_VÀO_ĐÂY/exec';
 
 const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     const IDLE_TIMEOUT_MS = 30 * 60 * 1000; // Tự động khóa phiên sau 30 phút không thao tác
@@ -248,26 +247,10 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       window._t = setTimeout(() => { el.style.display = 'none'; }, 3800);
     }
 
-    function isFreeGuestType(code) {
-      const c = String(code || '').trim().toUpperCase();
-      return c === 'XE_KHACH_AV' || c === 'XE_KHACH_TA';
+    function hasConfiguredGasUrl() {
+      const u = String(GAS_API_URL || '').trim();
+      return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/i.test(u) && !/DÁN_LINK|THAY_URL/i.test(u);
     }
-
-    window.__EXPORT_SELF_APP_JS__ = async function(newExecUrl) {
-      try {
-        const r = await fetch('./app.js?bust=' + Date.now(), { cache: 'no-store' });
-        let src = await r.text();
-        src = src.replace(/const\s+DEFAULT_GAS_API_URL\s*=\s*'[^']*'\s*;/, `const DEFAULT_GAS_API_URL = '${newExecUrl}';`);
-        const blob = new Blob([src], { type: 'application/javascript;charset=utf-8' });
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = 'app.js';
-        a.click();
-        showToast('Đã tải xuống tệp app.js nhúng sẵn Link API — Bạn chỉ cần tải đè tệp app.js này lên GitHub!');
-      } catch (e) {
-        copyTextValue(`const DEFAULT_GAS_API_URL = '${newExecUrl}';`, 'DEFAULT_GAS_API_URL');
-      }
-    };
 
     async function apiCall(action, payload = {}) {
       if (isGasEnv()) {
@@ -279,38 +262,14 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
         });
       }
 
-      const activeGasUrl = getEffectiveGasApiUrl();
-
-      // Nếu chưa gắn URL trong app.js lần đầu: KHÔNG bắt kết nối API ở màn hình đăng nhập;
-      // chỉ cho phép Admin đăng nhập vào khu vực Quản trị (Tab 5 -> Mục 0) để gắn link API bảo mật!
-      if (!activeGasUrl) {
-        if (action === 'loginPassword') {
-          const em = String((payload && payload.email) || '').trim().toLowerCase();
-          if (em.indexOf('admin') === -1) {
-            return { ok: false, message: 'Hệ thống đang chờ Quản trị viên hoàn tất cấu hình máy chủ lần đầu.' };
-          }
-          const adminUser = { email: em, hoTen: 'Quản trị viên (Cấu hình lần đầu)', vaiTro: 'admin', canConfirmPayment: true };
-          return {
-            ok: true,
-            token: 'BOOTSTRAP_ADMIN_LOCAL',
-            user: adminUser,
-            bootstrapNeedsApiUrl: true,
-            initialData: {
-              ok: true,
-              todayStr: isoToVn(todayIso()),
-              user: adminUser,
-              settings: { QUYEN_BAM_THANH_TOAN: 'admin,ke_toan,nguoi_thanh_toan', NGAN_HANG_BIN: '970403' },
-              rooms: [], students: [], vehicles: [], transactions: [], paymentHistory: [], users: [adminUser], mailQuota: 0
-            }
-          };
-        }
-        return { ok: false, message: 'Quản trị viên vui lòng gắn URL Web App (/exec) tại Tab 5 -> Mục 0 (hoặc dòng 6 tệp app.js).' };
+      if (!hasConfiguredGasUrl()) {
+        throw new Error('Chưa điền link Web App (/exec) vào biến GAS_API_URL ở dòng 5 của tệp app.js!');
       }
 
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
       const timer = controller ? setTimeout(() => controller.abort(), 45000) : null;
       try {
-        const resp = await fetch(activeGasUrl, {
+        const resp = await fetch(GAS_API_URL.trim(), {
           method: 'POST',
           mode: 'cors',
           redirect: 'follow',
@@ -561,9 +520,6 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       const ph = normRoom(phong);
       const defLetter = (STATE.settings && STATE.settings.PHONG_MAC_DINH_THE === 'S') ? 'S' : 'T';
       if (!ph) return { letter: defLetter, configured: false };
-      if (_ROOM_MAP_CACHE.size > 0) {
-        return _ROOM_MAP_CACHE.get(ph) || { letter: defLetter, configured: false };
-      }
       const hit = (STATE.rooms || []).find(r => normRoom(r.phong) === ph);
       if (hit) return { letter: hit.kyHieuThe === 'S' ? 'S' : 'T', configured: true, ghiChu: hit.ghiChu };
       return { letter: defLetter, configured: false };
@@ -694,65 +650,8 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       return `<span class="badge badge-service">${esc(phanLoaiXe)}</span>`;
     }
 
-    /* ================= BỘ CHỈ MỤC BĂM O(1) & TĂNG TỐC RENDER TURBO V5.4 ================= */
-    let _ROOM_MAP_CACHE = new Map();
-    let _STUDENT_EMAIL_MAP = new Map();
-    let _STUDENT_OBJ_MAP = new Map();
-    let _ACTIVE_TAB_ID = 'tabCollect';
-    const _DIRTY_TABS = new Set();
-    const _TABLE_SHOW_ALL = { tx: false, payHist: false, veh: false, sv: false };
-    const _DEBOUNCE_TIMERS = {};
-    const SNAPSHOT_CACHE_KEY = 'KTX_DASHBOARD_SNAPSHOT_V54';
-    const ADMIN_GAS_URL_KEY = 'KTX_ADMIN_BOUND_GAS_URL_V54';
-
-    function rebuildFastIndexes() {
-      _ROOM_MAP_CACHE = new Map();
-      (STATE.rooms || []).forEach(r => {
-        const ph = normRoom(r.phong);
-        if (ph) _ROOM_MAP_CACHE.set(ph, { letter: r.kyHieuThe === 'S' ? 'S' : 'T', configured: true, ghiChu: r.ghiChu });
-      });
-      _STUDENT_EMAIL_MAP = new Map();
-      _STUDENT_OBJ_MAP = new Map();
-      (STATE.students || []).forEach(s => {
-        const k = String(s.mssv || '').toLowerCase();
-        if (k) {
-          _STUDENT_OBJ_MAP.set(k, s);
-          if (s.email) _STUDENT_EMAIL_MAP.set(k, s.email);
-        }
-        s._q = [s.mssv, s.hoTen, s.phong, s.khoa, s.email, s.soDienThoai].join(' ').toLowerCase();
-      });
-      (STATE.vehicles || []).forEach(v => {
-        v._q = [v.soTheXe, v.bienSoXe, v.hoTen, v.mssv, v.phong, v.tenXe, v.ngayHuy, v.ngayDangKy].join(' ').toLowerCase();
-      });
-      (STATE.transactions || []).forEach(t => {
-        t._q = [t.maGD, t.soTheXe, t.bienSoXe, t.mssv, t.hoTen, t.phong, t.kyMoTa, t.nguoiBamThanhToan].join(' ').toLowerCase();
-      });
-    }
-
-    function debouncedRender(kind) {
-      _TABLE_SHOW_ALL[kind] = false;
-      if (_DEBOUNCE_TIMERS[kind]) clearTimeout(_DEBOUNCE_TIMERS[kind]);
-      _DEBOUNCE_TIMERS[kind] = setTimeout(() => {
-        if (kind === 'tx') renderTransactions();
-        else if (kind === 'payHist') renderPaymentHistory();
-        else if (kind === 'veh') renderVehicles();
-        else if (kind === 'sv') renderStudents();
-      }, 120);
-    }
-
-    function expandFullTableRows(kind) {
-      _TABLE_SHOW_ALL[kind] = true;
-      if (kind === 'tx') renderTransactions();
-      else if (kind === 'payHist') renderPaymentHistory();
-      else if (kind === 'veh') renderVehicles();
-      else if (kind === 'sv') renderStudents();
-    }
-
     function lookupStudentEmailByMssv(mssv) {
       if (!mssv) return '';
-      if (_STUDENT_EMAIL_MAP.size > 0) {
-        return _STUDENT_EMAIL_MAP.get(String(mssv).toLowerCase()) || '';
-      }
       const hit = (STATE.students || []).find(s => s.mssv.toLowerCase() === String(mssv).toLowerCase());
       return hit ? (hit.email || '') : '';
     }
@@ -765,158 +664,43 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       document.getElementById('otpGroup').classList.toggle('hidden', mode !== 'otp');
     }
 
-    function applyInitialDataPayload(res, saveCache = true) {
-      STATE.todayStr = res.todayStr || STATE.todayStr || isoToVn(todayIso());
-      STATE.user = res.user || STATE.user;
-      STATE.settings = res.settings || {};
-      STATE.rooms = res.rooms || [];
-      STATE.students = res.students || [];
-      STATE.vehicles = res.vehicles || [];
-      STATE.transactions = res.transactions || [];
-      STATE.paymentHistory = res.paymentHistory || [];
-      STATE.webAppUrl = res.webAppUrl || '';
-      STATE.webhookUrl = res.webhookUrl || '';
-      STATE.bankOpenApiMeta = res.bankOpenApiMeta || {};
-      STATE.securityMeta = res.securityMeta || null;
-      STATE.securityAuditLogs = res.securityAuditLogs || [];
-      STATE.users = res.users || [];
-      STATE.mailQuota = res.mailQuota || 0;
-      if (res.syncReport) STATE.syncReport = res.syncReport;
-      if (res.oldVehSyncReport) STATE.oldVehSyncReport = res.oldVehSyncReport;
-      if (Array.isArray(res.dataSvPreview) && res.dataSvPreview.length) STATE.dataSvPreview = res.dataSvPreview;
-      if (Array.isArray(res.dsXeCuPreview) && res.dsXeCuPreview.length) STATE.dsXeCuPreview = res.dsXeCuPreview;
-
-      rebuildFastIndexes();
-
-      document.getElementById('loginScreen').classList.add('hidden');
-      document.getElementById('mainApp').classList.remove('hidden');
-
-      applyRoleUI();
-      rebuildDatalists();
-      onServiceTypeChange();
-      updateAdminApiCardUi();
-
-      // Lazy Render: Chỉ vẽ ngay tab đang mở trên màn hình (< 8ms), các tab ẩn chỉ vẽ khi bấm sang!
-      ['tabCollect', 'tabBatchCollect', 'tabPaymentHistory', 'tabVehicles', 'tabStudents', 'tabRooms', 'tabReport', 'tabSettings', 'tabUsers'].forEach(t => {
-        _DIRTY_TABS.add(t);
-      });
-      renderTabIfDirty(_ACTIVE_TAB_ID || 'tabCollect');
-
-      if (saveCache) {
-        try {
-          sessionStorage.setItem(SNAPSHOT_CACHE_KEY, JSON.stringify({
-            todayStr: STATE.todayStr, user: STATE.user, settings: STATE.settings,
-            rooms: STATE.rooms, students: STATE.students, vehicles: STATE.vehicles,
-            transactions: STATE.transactions, paymentHistory: STATE.paymentHistory,
-            webhookUrl: STATE.webhookUrl, bankOpenApiMeta: STATE.bankOpenApiMeta,
-            securityMeta: STATE.securityMeta, securityAuditLogs: STATE.securityAuditLogs,
-            users: STATE.users, mailQuota: STATE.mailQuota
-          }));
-        } catch (e) {}
-      }
-    }
-
-    function renderTabIfDirty(tabId) {
-      if (!_DIRTY_TABS.has(tabId)) return;
-      _DIRTY_TABS.delete(tabId);
-      if (tabId === 'tabCollect') {
-        renderTransactions();
-      } else if (tabId === 'tabPaymentHistory') {
-        renderPaymentHistory();
-      } else if (tabId === 'tabVehicles') {
-        renderZoneCapacityStats();
-        renderVehicles();
-        renderDsXeCuSyncBanner();
-      } else if (tabId === 'tabStudents') {
-        renderStudents();
-        renderDataSvSyncBanner();
-      } else if (tabId === 'tabRooms') {
-        renderRoomsTab();
-      } else if (tabId === 'tabReport') {
-        renderReportStats();
-      } else if (tabId === 'tabSettings') {
-        populateSettingsForm();
-        updateAdminApiCardUi();
-      } else if (tabId === 'tabBatchCollect') {
-        initBatchDefaultsIfEmpty();
-      } else if (tabId === 'tabUsers') {
-        renderUsers();
-      }
-    }
-
     async function doLoginPassword() {
       const email = document.getElementById('loginEmail').value.trim();
       const password = document.getElementById('loginPass').value.trim();
       if (!email || !password) return showToast('Vui lòng nhập Email và Mật khẩu.');
-      const btn = document.getElementById('btnLoginPass');
-      const origTxt = btn ? btn.textContent : 'Đăng nhập';
-      if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang đăng nhập...'; }
-      try {
-        const res = await apiCall('loginPassword', { email, password });
-        if (!res.ok) return showToast(res.message);
-        STATE.token = res.token;
-        safeStorageSet(TOKEN_KEY, res.token);
-        resetIdleWatchdog();
-        // Tận dụng dữ liệu gộp 1-Round-Trip từ loginPassword để mở thẳng giao diện trong < 0.8s!
-        if (res.initialData && res.initialData.ok) {
-          applyInitialDataPayload(res.initialData, true);
-          if (res.bootstrapNeedsApiUrl) {
-            switchTab('tabSettings');
-            showToast('Đăng nhập Admin thành công! Hãy dán link Web App (/exec) vào Mục 0 để kết nối dữ liệu Google Sheets.');
-          }
-        } else {
-          await refreshAllData(true);
-        }
-      } catch (err) {
-        showToast('Lỗi đăng nhập: ' + (err.message || err));
-      } finally {
-        if (btn) { btn.disabled = false; btn.textContent = origTxt; }
-      }
+      const res = await apiCall('loginPassword', { email, password });
+      if (!res.ok) return showToast(res.message);
+      STATE.token = res.token;
+      safeStorageSet(TOKEN_KEY, res.token);
+      resetIdleWatchdog();
+      await refreshAllData();
     }
 
     async function doRequestOtp() {
       const email = document.getElementById('loginEmail').value.trim();
       if (!email) return showToast('Nhập Email để nhận mã OTP.');
-      const btn = document.getElementById('btnSendOtp');
-      if (btn) btn.disabled = true;
-      try {
-        const res = await apiCall('requestOtp', { email });
-        showToast(res.message);
-      } catch (err) {
-        showToast('Lỗi gửi OTP: ' + (err.message || err));
-      } finally {
-        if (btn) btn.disabled = false;
-      }
+      const res = await apiCall('requestOtp', { email });
+      showToast(res.message);
     }
 
     async function doVerifyOtp() {
       const email = document.getElementById('loginEmail').value.trim();
       const otp = document.getElementById('loginOtp').value.trim();
-      if (!email || !otp) return showToast('Nhập đủ Email và mã 6 số OTP.');
-      try {
-        const res = await apiCall('verifyOtp', { email, otp });
-        if (!res.ok) return showToast(res.message);
-        STATE.token = res.token;
-        safeStorageSet(TOKEN_KEY, res.token);
-        resetIdleWatchdog();
-        if (res.initialData && res.initialData.ok) {
-          applyInitialDataPayload(res.initialData, true);
-        } else {
-          await refreshAllData(true);
-        }
-      } catch (err) {
-        showToast('Lỗi xác thực OTP: ' + (err.message || err));
-      }
+      const res = await apiCall('verifyOtp', { email, otp });
+      if (!res.ok) return showToast(res.message);
+      STATE.token = res.token;
+      safeStorageSet(TOKEN_KEY, res.token);
+      resetIdleWatchdog();
+      await refreshAllData();
     }
 
     async function logout(skipServerCall = false) {
       const oldTok = STATE.token;
       if (_idleTimer) clearTimeout(_idleTimer);
       safeStorageRemove(TOKEN_KEY);
-      try { sessionStorage.removeItem(SNAPSHOT_CACHE_KEY); } catch (e) {}
       document.getElementById('mainApp').classList.add('hidden');
       document.getElementById('loginScreen').classList.remove('hidden');
-      if (oldTok && !skipServerCall && oldTok !== 'BOOTSTRAP_ADMIN_LOCAL') {
+      if (oldTok && !skipServerCall) {
         try {
           await apiCall('logoutSession', {});
         } catch (e) {}
@@ -926,31 +710,55 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     }
 
     async function refreshAllData(silent = false) {
-      // Phục hồi giao diện tức thì (< 25ms) từ bộ nhớ phiên nếu có, sau đó mới làm tươi ngầm từ máy chủ
-      if (silent) {
-        try {
-          const cachedSnap = sessionStorage.getItem(SNAPSHOT_CACHE_KEY);
-          if (cachedSnap) {
-            const parsedSnap = JSON.parse(cachedSnap);
-            if (parsedSnap && parsedSnap.user) {
-              applyInitialDataPayload(parsedSnap, false);
-            }
-          }
-        } catch (e) {}
-      } else {
-        showToast('⚡ Đang làm mới dữ liệu nhanh...');
-      }
+      if (!silent) showToast('Đang đồng bộ DataSinhVien, DataXe (2 Bãi + Xe ngoài + Xe điện)...');
       try {
         const res = await apiCall('getInitialData');
         if (!res.ok) {
-          logout(true);
+          logout();
           if (!silent) showToast(res.message);
           return;
         }
-        applyInitialDataPayload(res, true);
-        if (!silent) showToast('Đã cập nhật dữ liệu mới nhất!');
+        STATE.todayStr = res.todayStr;
+        STATE.user = res.user;
+        STATE.settings = res.settings || {};
+        STATE.rooms = res.rooms || [];
+        STATE.students = res.students || [];
+        STATE.vehicles = res.vehicles || [];
+        STATE.transactions = res.transactions || [];
+        STATE.paymentHistory = res.paymentHistory || [];
+        STATE.webAppUrl = res.webAppUrl || '';
+        STATE.webhookUrl = res.webhookUrl || '';
+        STATE.bankOpenApiMeta = res.bankOpenApiMeta || {};
+        STATE.securityMeta = res.securityMeta || null;
+        STATE.securityAuditLogs = res.securityAuditLogs || [];
+        STATE.users = res.users || [];
+        STATE.mailQuota = res.mailQuota || 0;
+        STATE.syncReport = res.syncReport || null;
+        STATE.oldVehSyncReport = res.oldVehSyncReport || null;
+        STATE.dataSvPreview = res.dataSvPreview || [];
+        STATE.dsXeCuPreview = res.dsXeCuPreview || [];
+
+        document.getElementById('loginScreen').classList.add('hidden');
+        document.getElementById('mainApp').classList.remove('hidden');
+
+        applyRoleUI();
+        rebuildDatalists();
+        populateSettingsForm();
+        onServiceTypeChange();
+        renderTransactions();
+        renderPaymentHistory();
+        renderZoneCapacityStats();
+        renderVehicles();
+        renderStudents();
+        renderRoomsTab();
+        renderDataSvSyncBanner();
+        renderDsXeCuSyncBanner();
+        renderReportStats();
+        renderUsers();
+        initBatchDefaultsIfEmpty();
+        if (!silent) showToast('Đã đồng bộ dữ liệu hệ thống.');
       } catch (err) {
-        if (!silent) showToast('Lỗi kết nối: ' + (err.message || err));
+        showToast('Lỗi kết nối: ' + (err.message || err));
       }
     }
 
@@ -986,18 +794,17 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     }
 
     function rebuildDatalists() {
-      rebuildFastIndexes();
-      document.getElementById('dlStudents').innerHTML = (STATE.students || []).slice(0, 250).map(s => {
+      document.getElementById('dlStudents').innerHTML = STATE.students.map(s => {
         const rInfo = getRoomCardInfo(s.phong);
         return `<option value="${esc(s.mssv)}">${esc(s.hoTen)} - Phòng ${esc(s.phong)} (Thẻ chữ ${rInfo.letter})</option>`;
       }).join('');
       const dlR = document.getElementById('dlRooms');
       if (dlR) {
-        dlR.innerHTML = (STATE.rooms || []).slice(0, 250).map(r =>
+        dlR.innerHTML = (STATE.rooms || []).map(r =>
           `<option value="${esc(r.phong)}">Chữ bắt đầu thẻ xe: ${esc(r.kyHieuThe)} ${r.ghiChu ? '• ' + esc(r.ghiChu) : ''}</option>`
         ).join('');
       }
-      const activeVehList = (STATE.vehicles || []).filter(v => v.trangThaiXe !== 'DA_HUY').slice(0, 250);
+      const activeVehList = (STATE.vehicles || []).filter(v => v.trangThaiXe !== 'DA_HUY');
       document.getElementById('dlVehiclesCard').innerHTML = activeVehList.map(v =>
         `<option value="${esc(v.soTheXe)}">${isFreeGuestType(v.phanLoaiXe) ? '[Miễn phí AV/TA] ' : (v.laXeDien ? '⚡ Xe điện • ' : '')}Biển số: ${esc(v.bienSoXe)} - ${esc(v.hoTen)} (${esc(v.phong)})</option>`
       ).join('');
@@ -1007,11 +814,9 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     }
 
     function switchTab(tabId) {
-      _ACTIVE_TAB_ID = tabId;
       document.querySelectorAll('.tab-pane').forEach(el => el.classList.add('hidden'));
       document.getElementById(tabId).classList.remove('hidden');
       document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
-      renderTabIfDirty(tabId);
     }
 
     /* ================= CHẾ ĐỘ THU: TỪNG THÁNG / NHIỀU THÁNG / HỌC KỲ / LƯỢT ================= */
@@ -1930,11 +1735,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
         return;
       }
 
-      const limitVeh = _TABLE_SHOW_ALL.veh ? filtered.length : 150;
-      const moreVehHtml = filtered.length > limitVeh
-        ? `<tr><td colspan="12" style="text-align:center;padding:10px;background:#f8fafc;"><button type="button" class="btn btn-outline btn-sm" onclick="expandFullTableRows('veh')">⚡ Đang hiển thị ${limitVeh} / ${filtered.length} xe để tối ưu tốc độ — Bấm xem toàn bộ ${filtered.length} xe</button></td></tr>`
-        : '';
-      tbody.innerHTML = filtered.slice(0, limitVeh).map(v => {
+      tbody.innerHTML = filtered.map(v => {
         const isCancelled = v.trangThaiXe === 'DA_HUY';
         const isFree = isFreeGuestType(v.phanLoaiXe);
         const anyOverdue = !isCancelled && ((!isFree && !v.conHan) || (v.laXeDien && !v.conHanSac));
@@ -1994,7 +1795,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
             ${(isCancelled && isAdmin) ? `<button type="button" class="btn btn-outline btn-sm" onclick="restoreCancelledVehicle('${esc(v.soTheXe)}', '${esc(v.bienSoXe)}')">Khôi phục</button>` : ''}
           </td>
         </tr>
-      `}).join('') + moreVehHtml;
+      `}).join('');
     }
 
     function jumpToCollectVehicle(soTheXe, collectKind) {
@@ -2351,19 +2152,10 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       }
     }
 
-    async function openDsXeCuModal() {
+    function openDsXeCuModal() {
       const simXeBox = document.getElementById('demoDsXeCuSimBox'); if (simXeBox) simXeBox.classList.toggle('hidden', isGasEnv() || isSameOriginGatewayEnv());
-      document.getElementById('dsXeCuModal').classList.add('show');
       renderDsXeCuModalTable();
-      if (!STATE.dsXeCuPreview || !STATE.dsXeCuPreview.length) {
-        try {
-          const res = await apiCall('getSyncSourcePreviews', { source: 'DSXECU' });
-          if (res.ok && Array.isArray(res.dsXeCuPreview)) {
-            STATE.dsXeCuPreview = res.dsXeCuPreview;
-            renderDsXeCuModalTable();
-          }
-        } catch (e) {}
-      }
+      document.getElementById('dsXeCuModal').classList.add('show');
     }
 
     function renderDsXeCuModalTable() {
@@ -2420,11 +2212,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
         return;
       }
 
-      const limitSv = _TABLE_SHOW_ALL.sv ? filtered.length : 150;
-      const moreSvHtml = filtered.length > limitSv
-        ? `<tr><td colspan="10" style="text-align:center;padding:10px;background:#f8fafc;"><button type="button" class="btn btn-outline btn-sm" onclick="expandFullTableRows('sv')">⚡ Đang hiển thị ${limitSv} / ${filtered.length} sinh viên để tối ưu tốc độ — Bấm xem toàn bộ ${filtered.length} sinh viên</button></td></tr>`
-        : '';
-      tbody.innerHTML = filtered.slice(0, limitSv).map(s => {
+      tbody.innerHTML = filtered.map(s => {
         const rInfo = getRoomCardInfo(s.phong);
         return `
         <tr>
@@ -2448,7 +2236,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
             ${canDelete ? `<button type="button" class="btn btn-danger btn-sm" onclick="removeStudent('${esc(s.mssv)}')">Xóa</button>` : ''}
           </td>
         </tr>
-      `}).join('') + moreSvHtml;
+      `}).join('');
     }
 
     function jumpToCollectStudent(mssv) {
@@ -4713,19 +4501,10 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       showToast(res.message);
     }
 
-    async function openDataSvModal() {
+    function openDataSvModal() {
       const simSvBox = document.getElementById('demoDataSvSimBox'); if (simSvBox) simSvBox.classList.toggle('hidden', isGasEnv() || isSameOriginGatewayEnv());
-      document.getElementById('dataSvModal').classList.add('show');
       renderDataSvModalTable();
-      if (!STATE.dataSvPreview || !STATE.dataSvPreview.length) {
-        try {
-          const res = await apiCall('getSyncSourcePreviews', { source: 'DATASV' });
-          if (res.ok && Array.isArray(res.dataSvPreview)) {
-            STATE.dataSvPreview = res.dataSvPreview;
-            renderDataSvModalTable();
-          }
-        } catch (e) {}
-      }
+      document.getElementById('dataSvModal').classList.add('show');
     }
 
     function renderDataSvModalTable() {
@@ -5034,103 +4813,6 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
         rebuildDatalists();
         renderRoomsTab();
         renderStudents();
-      }
-    }
-
-    function getEffectiveGasApiUrl() {
-      try {
-        const saved = (localStorage.getItem(ADMIN_GAS_URL_KEY) || '').trim();
-        if (/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/i.test(saved)) return saved;
-      } catch (e) {}
-      if (typeof DEFAULT_GAS_API_URL !== 'undefined') {
-        const defU = String(DEFAULT_GAS_API_URL || '').trim();
-        if (/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/i.test(defU) && !/DÁN_LINK|THAY_URL/i.test(defU)) {
-          return defU;
-        }
-      }
-      return '';
-    }
-
-    function updateAdminApiCardUi() {
-      const card = document.getElementById('adminBackendApiCard');
-      if (!card) return;
-      const isAdmin = STATE.user && STATE.user.vaiTro === 'admin';
-      card.classList.toggle('hidden', !isAdmin);
-      if (!isAdmin) return;
-      const curUrl = getEffectiveGasApiUrl();
-      const inp = document.getElementById('inpAdminGasExecUrl');
-      if (inp && !inp.value) inp.value = curUrl;
-      const badge = document.getElementById('uiAdminApiBadge');
-      if (badge) {
-        if (isGasEnv()) {
-          badge.className = 'badge badge-paid';
-          badge.textContent = '🟢 Chạy trực tiếp trên Google Apps Script';
-        } else if (curUrl) {
-          badge.className = 'badge badge-paid';
-          badge.textContent = '🟢 Đã kết nối Backend API (V5.4 Turbo)';
-        } else {
-          badge.className = 'badge badge-unpaid';
-          badge.textContent = '🟠 Chưa gắn link /exec';
-        }
-      }
-    }
-
-    async function adminSaveAndTestGasUrl() {
-      if (!STATE.user || STATE.user.vaiTro !== 'admin') return;
-      const inp = document.getElementById('inpAdminGasExecUrl');
-      const msg = document.getElementById('uiAdminApiLatencyMsg');
-      const btn = document.getElementById('btnAdminSaveGasUrl');
-      const raw = (inp ? inp.value : '').trim().split('?')[0];
-      if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/i.test(raw)) {
-        showToast('Đường dẫn không hợp lệ. Hãy dán đúng link Web App kết thúc bằng /exec');
-        if (msg) { msg.style.color = 'var(--danger)'; msg.textContent = 'URL phải có dạng https://script.google.com/macros/s/.../exec'; }
-        return;
-      }
-      if (btn) btn.disabled = true;
-      const t0 = Date.now();
-      if (msg) { msg.style.color = 'var(--primary)'; msg.textContent = '⚡ Đang đo tốc độ phản hồi máy chủ...'; }
-      try {
-        try { localStorage.setItem(ADMIN_GAS_URL_KEY, raw); } catch (e) {}
-        updateAdminApiCardUi();
-        if (STATE.token === 'BOOTSTRAP_ADMIN_LOCAL') {
-          if (msg) {
-            msg.style.color = 'var(--success)';
-            msg.textContent = '✅ Đã lưu URL API! Hãy đăng xuất và đăng nhập lại bằng mật khẩu thật trên Google Sheets để tải dữ liệu.';
-          }
-          showToast('Đã lưu URL API! Đang chuyển ra màn hình đăng nhập để xác thực với Google Sheets...');
-          setTimeout(() => logout(true), 1100);
-          return;
-        }
-        const pingRes = await apiCall('adminPing', {});
-        const ms = Date.now() - t0;
-        if (pingRes && pingRes.ok) {
-          if (msg) {
-            msg.style.color = 'var(--success)';
-            msg.textContent = `✅ Kết nối thành công (${pingRes.version || 'OK'} • Độ trễ: ${ms} ms)!`;
-          }
-          showToast(`Đã lưu & kết nối API thành công (${ms} ms)!`);
-          await refreshAllData(true);
-        } else {
-          throw new Error((pingRes && pingRes.message) || 'Phản hồi chưa hợp lệ.');
-        }
-      } catch (err) {
-        if (msg) { msg.style.color = 'var(--danger)'; msg.textContent = '❌ Lỗi kết nối: ' + (err.message || err); }
-      } finally {
-        if (btn) btn.disabled = false;
-      }
-    }
-
-    function adminDownloadEmbeddedAppJs() {
-      if (!STATE.user || STATE.user.vaiTro !== 'admin') return;
-      const inp = document.getElementById('inpAdminGasExecUrl');
-      const targetUrl = ((inp && inp.value.trim()) || getEffectiveGasApiUrl()).split('?')[0];
-      if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/i.test(targetUrl)) {
-        return showToast('Hãy dán link Web App (/exec) hợp lệ vào ô bên trên trước khi xuất tệp app.js.');
-      }
-      if (typeof window.__EXPORT_SELF_APP_JS__ === 'function') {
-        window.__EXPORT_SELF_APP_JS__(targetUrl);
-      } else {
-        copyTextValue(`const DEFAULT_GAS_API_URL = '${targetUrl}';`, 'Dòng cấu hình DEFAULT_GAS_API_URL');
       }
     }
 
