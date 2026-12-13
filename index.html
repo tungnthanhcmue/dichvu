@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Quản Lý Phí Dịch Vụ &amp; Sạc Xe Điện - KTX HCMUE</title>
-  <link rel="stylesheet" href="./style.css?v=5.5.0">
+  <link rel="stylesheet" href="./style.css?v=5.7.0">
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
 <body>
@@ -1386,6 +1386,15 @@
         <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('dataSvModal')">Đóng</button>
       </div>
 
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+        <span style="font-size:12.5px;color:var(--muted);" id="dataSvModalCountLabel"></span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-ev btn-sm" onclick="runSyncDataSvNow(false, false)">Chạy đồng bộ chuẩn ngay</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="runSyncDataSvNow(false, true)" title="Cập nhật lại Email (C), Khoa (D), Phòng (E), SĐT (L), Ghi chú (O) từ hàng 4 DataSV cho các SV đang có mà không thêm lại SV đã xóa">Chuẩn hóa lại cột từ hàng 4 DataSV</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btnRestoreDeletedSv" onclick="confirmRestoreDeletedFromDataSV()">Khôi phục cả SV đã xóa (Admin)</button>
+        </div>
+      </div>
+
       <div class="table-wrap">
         <table>
           <thead>
@@ -1440,6 +1449,14 @@
           </div>
         </div>
         <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('dsXeCuModal')">Đóng</button>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+        <span style="font-size:12.5px;color:var(--muted);" id="dsXeCuCountLabel"></span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-ev btn-sm" onclick="runSyncDsXeCuNow(false)">Đồng bộ DS Xe Cũ sang DataXe ngay</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="runSyncDsXeCuNow(true)" title="Cập nhật lại đúng các cột A->E, B->D, E->C, F->A, G->F, H->G, M->Q và dọn dòng bị lệch cột trước đó (giữ nguyên Cột I & Cột M do Admin điền tay)">Đồng bộ &amp; Chuẩn hóa lại cột từ DS Xe Cũ</button>
+        </div>
       </div>
 
       <div class="table-wrap">
@@ -1517,7 +1534,7 @@
 
   <div id="toast" class="toast"></div>
 
-  <script src="./config.js?v=5.5.0"></script>
-  <script src="./app.js?v=5.5.0"></script>
+  <script src="./config.js?v=5.7.0"></script>
+  <script src="./app.js?v=5.7.0"></script>
 </body>
 </html>
