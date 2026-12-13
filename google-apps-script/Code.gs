@@ -142,31 +142,23 @@ function onOpen() {
   try {
     SpreadsheetApp.getUi()
       .createMenu('🏢 KTX HCMUE')
-      .addItem('🛡️ Lấy khóa bảo mật Cloudflare Gateway (GAS_API_URL & GATEWAY_SECRET)', 'showCloudflareZeroTrustSetupDialog')
-      .addSeparator()
       .addItem('🔄 Đồng bộ DataSV & DS Xe Cũ ngay', 'runManualSyncAll')
       .addItem('🚗 Chỉ đồng bộ DS Xe Cũ -> DataXe', 'runManualSyncDsXeCu')
       .addItem('👨‍🎓 Chỉ đồng bộ DataSV -> DataSinhVien', 'runManualSyncDataSV')
       .addItem('⏰ Bật tự động đồng bộ thường xuyên (10 phút/lần)', 'installAutoSyncTrigger')
+      .addSeparator()
+      .addItem('🔓 Xóa khóa tạm đăng nhập (Mở khóa Brute-force)', 'adminClearAllLoginLocksMenu')
       .addToUi();
   } catch (e) {}
 }
 
-function showCloudflareZeroTrustSetupDialog() {
+function adminClearAllLoginLocksMenu() {
   ensureSheets_();
-  const sec = ensureGatewaySecretAndTokens_();
-  let execUrl = '';
-  try { execUrl = ScriptApp.getService().getUrl() || '(Hãy Triển khai -> Ứng dụng web để lấy link /exec)'; } catch (e) {}
-  const msg =
-    '=== CẤU HÌNH BẢO MẬT ZERO-TRUST TRÊN CLOUDFLARE PAGES ===\n\n' +
-    'Vào Cloudflare Dashboard -> Workers & Pages -> dichvu -> Settings -> Variables and Secrets -> Add (chọn Encrypt):\n\n' +
-    '1) GAS_API_URL :\n' + execUrl + '\n\n' +
-    '2) GATEWAY_SECRET :\n' + sec.gatewaySecret + '\n\n' +
-    '3) ALLOWED_ORIGINS :\nhttps://dichvu.ktxhcmue.com\n\n' +
-    'Sau khi lưu 3 biến trên và Redeploy Cloudflare Pages, trình duyệt chỉ gọi nội bộ /api trên dichvu.ktxhcmue.com; mọi truy cập trực tiếp vào link script.google.com/.../exec từ bên ngoài sẽ bị chặn 100%!';
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('KTX_LOCK_EPOCH', String(Date.now()));
+  const msg = 'Đã mở khóa toàn bộ các tài khoản/IP bị tạm khóa do nhập sai mật khẩu quá số lần quy định.';
   try { SpreadsheetApp.getUi().alert(msg); } catch (e) {}
-  Logger.log(msg);
-  return { gasApiUrl: execUrl, gatewaySecret: sec.gatewaySecret };
+  return msg;
 }
 
 function onEdit(e) {
@@ -187,7 +179,13 @@ function scheduledSyncDataSV() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   try { syncFromDataSV_(ss, { silent: true }); } catch (e) {}
   try { syncFromDsXeCu_(ss, { silent: true }); } catch (e) {}
-  try { syncBankOpenApiPaymentsInternal_(ss, { silent: true }); } catch (e) {}
+  try {
+    const c = CacheService.getScriptCache();
+    if (!c.get('BOA_AUTO_POLL_25S')) {
+      c.put('BOA_AUTO_POLL_25S', '1', 25);
+      syncBankOpenApiPaymentsInternal_(ss, { silent: true });
+    }
+  } catch (e) {}
 }
 
 function runManualSyncAll() {
@@ -268,26 +266,24 @@ function doPost(e) {
     const urlParams = (e && e.parameter) ? e.parameter : {};
 
     // 1. Luồng Webhook BankOpenAPI.com (Xác thực Fail-Closed bằng webhook_token hằng thời gian + đối chiếu Server-to-Server)
-    if (urlParams.source === 'bankopenapi') {
-      ensureSheets_();
+    if (
+      urlParams.source === 'bankopenapi' ||
+      (req && req.type && (
+        String(req.type).indexOf('payment_request.') === 0 ||
+        String(req.type).indexOf('transaction.') === 0 ||
+        req.type === 'webhook.test'
+      ))
+    ) {
+      ensureSheetsFast_();
       const whRes = handleBankOpenApiWebhook_(rawBody, req, urlParams);
       return ContentService.createTextOutput(JSON.stringify(whRes))
         .setMimeType(ContentService.MimeType.JSON);
     }
 
-    // 2. BẮT BUỘC XÁC THỰC CHỮ KÝ HMAC-SHA256 TỪ CLOUDFLARE EDGE GATEWAY (/api) — CHẶN 100% GỌI API TRỰC TIẾP!
-    ensureSheets_();
-    const gwCheck = verifyCloudflareGatewayRequest_(req);
-    if (!gwCheck.ok) {
-      appendSecurityAuditLog_('GATEWAY_DIRECT_BLOCKED', 'anonymous', gwCheck.clientIp || 'direct', 'Blocked direct API call: ' + gwCheck.reason + ' | action=' + safeStr_(req && req.action));
-      return ContentService.createTextOutput(JSON.stringify({
-        ok: false,
-        code: 'DIRECT_API_ACCESS_FORBIDDEN',
-        message: 'Truy cập API trực tiếp bị chặn bởi lớp bảo mật Zero-Trust Gateway.'
-      })).setMimeType(ContentService.MimeType.JSON);
-    }
-
-    const res = callApiInternal_(req, { viaGateway: true, clientIp: gwCheck.clientIp, origin: gwCheck.origin });
+    // 2. Xử lý JSON-RPC siêu tốc từ app.js (Bỏ qua quét lại 13 sheets mỗi request nhờ cờ CacheService 6 giờ)
+    ensureSheetsFast_();
+    const clientTag = safeStr_(req && req.clientTag).slice(0, 64) || 'web-app';
+    const res = callApiInternal_(req, { clientIp: clientTag, origin: '' });
     return ContentService.createTextOutput(JSON.stringify(res))
       .setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
@@ -304,7 +300,7 @@ function setupDatabase() {
 
 // Hàm nội bộ cho phép google.script.run (nếu chạy nội bộ trong Google Workspace)
 function callApi(req) {
-  ensureSheets_();
+  ensureSheetsFast_();
   assertNoDangerousKeys_(req, 0);
   return callApiInternal_(req, { viaGateway: false, clientIp: 'gas-internal', origin: 'script.google.com' });
 }
@@ -413,6 +409,15 @@ function callApiInternal_(req, reqCtx) {
       case 'rotateSessionSecret':
         requireRoles_(authUser, ['admin']);
         return rotateSessionSecret_(authUser, ctx);
+      case 'unlockLoginLocks':
+        requireRoles_(authUser, ['admin']);
+        return unlockLoginLocksAction_(authUser, ctx);
+      case 'getSyncSourcePreviews':
+        requireRoles_(authUser, ['admin', 'ke_toan', 'chuyen_vien']);
+        return getSyncSourcePreviewsAction_(authUser, payload);
+      case 'adminPing':
+        requireRoles_(authUser, ['admin']);
+        return { ok: true, version: 'V5.4-Turbo', serverTime: formatNow_() };
       default:
         return { ok: false, message: 'Hành động không được phép.' };
     }
@@ -442,6 +447,33 @@ const DATA_XE_HEADERS = [
   'SacDenNgay',     // 15 (Cột P)
   'NgayDangKy'      // 16 (Cột Q) <- Bổ sung mới: Đồng bộ từ cột M của DS Xe Cũ
 ];
+
+const SCHEMA_CACHE_KEY_ = 'KTX_SCHEMA_READY_V54';
+const SETTINGS_CACHE_KEY_ = 'KTX_SETTINGS_MAP_V54';
+const ROOMS_CACHE_KEY_ = 'KTX_ROOMS_LIST_V54';
+
+function ensureSheetsFast_() {
+  const cache = CacheService.getScriptCache();
+  if (cache.get(SCHEMA_CACHE_KEY_) === '1') return;
+  ensureSheets_();
+  try { cache.put(SCHEMA_CACHE_KEY_, '1', 21600); } catch (e) {}
+}
+
+function invalidateSettingsCache_() {
+  try { CacheService.getScriptCache().remove(SETTINGS_CACHE_KEY_); } catch (e) {}
+}
+
+function invalidateRoomsCache_() {
+  try { CacheService.getScriptCache().remove(ROOMS_CACHE_KEY_); } catch (e) {}
+}
+
+function invalidateUserCache_(email) {
+  if (!email) return;
+  try {
+    const k = 'KTX_USR_V54_' + sha256Hex_(String(email).trim().toLowerCase()).slice(0, 28);
+    CacheService.getScriptCache().remove(k);
+  } catch (e) {}
+}
 
 function ensureSheets_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -926,7 +958,7 @@ function migrateDataXeSchemaIfNeeded_(shVeh, roomPrefixMap, defRoomPrefix, svRoo
 /* ================= LỚP BẢO MẬT ZERO-TRUST V5.2: MÃ HÓA MẬT KHẨU PBKDF2-SHA256, CHỮ KÝ GATEWAY, CHỐNG BRUTE-FORCE & FORMULA INJECTION ================= */
 
 const PASSWORD_HASH_PREFIX = 'pbkdf2_sha256$';
-const PASSWORD_HASH_ROUNDS = 2500;
+const PASSWORD_HASH_ROUNDS = 300;
 const SESSION_MAX_TTL_MS = 8 * 3600 * 1000; // Tối đa 8 giờ làm việc
 
 function bytesToHex_(bytes) {
@@ -1105,7 +1137,7 @@ function verifyPasswordSecure_(plainPassword, storedVal) {
     if (parts.length !== 4) return false;
     const rounds = parseInt(parts[1], 10);
     const salt = parts[2];
-    if (!rounds || rounds < 500 || rounds > 20000 || !salt) return false;
+    if (!rounds || rounds < 100 || rounds > 20000 || !salt) return false;
     const candidate = hashPasswordSecure_(plain, salt, rounds);
     return timingSafeEqual_(candidate, stored);
   }
@@ -1217,6 +1249,12 @@ function rotateSessionSecret_(authUser, ctx) {
   };
 }
 
+function unlockLoginLocksAction_(authUser, ctx) {
+  PropertiesService.getScriptProperties().setProperty('KTX_LOCK_EPOCH', String(Date.now()));
+  appendSecurityAuditLog_('LOGIN_LOCKS_CLEARED', authUser.email, (ctx && ctx.clientIp) || '', 'Admin mở khóa toàn bộ tài khoản bị tạm khóa Brute-force.');
+  return { ok: true, message: 'Đã mở khóa toàn bộ các tài khoản bị khóa tạm thời!' };
+}
+
 function checkRateLimitBucket_(bucketKey, maxHits, windowSec) {
   const cache = CacheService.getScriptCache();
   const key = 'RL_' + sha256Hex_(bucketKey).slice(0, 32);
@@ -1279,15 +1317,24 @@ function requireRoles_(user, allowedRoles) {
   }
 }
 
-function findUserByEmail_(email) {
+function findUserByEmail_(email, bypassCache) {
   const target = String(email || '').trim().toLowerCase();
   if (!target || target.length > 120) return null;
+  const cache = CacheService.getScriptCache();
+  const cacheKey = 'KTX_USR_V54_' + sha256Hex_(target).slice(0, 28);
+  if (!bypassCache) {
+    try {
+      const hit = cache.get(cacheKey);
+      if (hit) return JSON.parse(hit);
+    } catch (e) {}
+  }
   const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.USERS);
+  if (!sh) return null;
   const data = sh.getDataRange().getValues();
   for (let i = 1; i < data.length; i++) {
     const rowEmail = safeStr_(data[i][0]).toLowerCase();
     if (rowEmail === target) {
-      return {
+      const u = {
         rowIndex: i + 1,
         email: rowEmail,
         hoTen: safeStr_(data[i][1]),
@@ -1295,6 +1342,8 @@ function findUserByEmail_(email) {
         matKhau: safeStr_(data[i][3]),
         trangThai: safeStr_(data[i][4]) || 'HOAT_DONG'
       };
+      try { cache.put(cacheKey, JSON.stringify(u), 300); } catch (e) {}
+      return u;
     }
   }
   return null;
@@ -1309,48 +1358,51 @@ function loginPassword_(payload, ctx) {
     return { ok: false, message: 'Vui lòng nhập đầy đủ Email và Mật khẩu.' };
   }
 
-  // Chống Brute-force: Tối đa 5 lần sai / 15 phút theo Email và tối đa 12 lần sai / 15 phút theo IP
+  // Chống Brute-force theo tài khoản Email (Tối đa 7 lần sai liên tiếp / 15 phút; có thể mở khóa tức thì từ menu Google Sheets)
   const cache = CacheService.getScriptCache();
-  const lockEmailKey = 'LOCK_LOGIN_EM_' + sha256Hex_(email).slice(0, 28);
-  const lockIpKey = 'LOCK_LOGIN_IP_' + sha256Hex_(ip).slice(0, 28);
-  if (cache.get(lockEmailKey) || cache.get(lockIpKey)) {
-    return { ok: false, message: 'Tài khoản hoặc địa chỉ mạng đang tạm khóa 15 phút để chống dò mật khẩu. Vui lòng thử lại sau.' };
+  const lockEpoch = PropertiesService.getScriptProperties().getProperty('KTX_LOCK_EPOCH') || 'v53';
+  const lockEmailKey = 'V53_LOCK_EM_' + lockEpoch + '_' + sha256Hex_(email).slice(0, 24);
+  if (cache.get(lockEmailKey)) {
+    return { ok: false, message: 'Tài khoản tạm khóa 15 phút để chống dò mật khẩu (đã nhập sai 7 lần). Hãy đợi 15 phút hoặc mở menu KTX HCMUE trên Google Sheets để mở khóa.' };
   }
 
-  const user = findUserByEmail_(email);
-  const dummyHash = PASSWORD_HASH_PREFIX + '2500$0123456789abcdef0123456789abcdef$0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+  const user = findUserByEmail_(email, true);
+  const dummyHash = PASSWORD_HASH_PREFIX + '300$0123456789abcdef0123456789abcdef$0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
   const pwOk = user ? verifyPasswordSecure_(password, user.matKhau) : verifyPasswordSecure_(password, dummyHash);
 
   if (!user || user.trangThai !== 'HOAT_DONG' || !pwOk) {
-    const rlEm = checkRateLimitBucket_('FAIL_EM_' + email, 5, 900);
-    const rlIp = checkRateLimitBucket_('FAIL_IP_' + ip, 12, 900);
-    if (rlEm.count >= 5) {
+    const failBucket = 'V53_FAIL_EM_' + lockEpoch + '_' + email;
+    const rlEm = checkRateLimitBucket_(failBucket, 7, 900);
+    if (rlEm.count >= 7) {
       cache.put(lockEmailKey, '1', 900);
-      appendSecurityAuditLog_('LOGIN_LOCKED', email, ip, 'Khóa đăng nhập 15 phút sau 5 lần nhập sai mật khẩu.');
+      appendSecurityAuditLog_('LOGIN_LOCKED', email, ip, 'Khóa đăng nhập 15 phút sau 7 lần nhập sai mật khẩu.');
     } else {
-      appendSecurityAuditLog_('LOGIN_FAILED', email, ip, 'Đăng nhập thất bại (Lần ' + rlEm.count + '/5).');
+      appendSecurityAuditLog_('LOGIN_FAILED', email, ip, 'Đăng nhập thất bại (Lần ' + rlEm.count + '/7).');
     }
-    if (rlIp.count >= 12) {
-      cache.put(lockIpKey, '1', 900);
-    }
-    // Trả thông báo đồng nhất để chống dò danh sách email nhân sự (Account Enumeration)
     return { ok: false, message: 'Email hoặc mật khẩu không chính xác.' };
   }
 
-  // Nếu mật khẩu cũ chưa băm thì nâng cấp ngay sang PBKDF2-SHA256
-  if (!isPasswordHashed_(user.matKhau)) {
+  // Tự động chuẩn hóa sang băm nhanh 300 vòng nếu còn ở dạng thô hoặc 2500 vòng cũ
+  if (!isPasswordHashed_(user.matKhau) || user.matKhau.indexOf('pbkdf2_sha256$2500$') === 0) {
     const upgraded = hashPasswordSecure_(password);
     SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.USERS).getRange(user.rowIndex, 4).setValue(upgraded);
     user.matKhau = upgraded;
+    invalidateUserCache_(user.email);
   }
 
-  clearRateLimitBucket_('FAIL_EM_' + email);
-  appendSecurityAuditLog_('LOGIN_SUCCESS', user.email, ip, 'Đăng nhập mật khẩu thành công (' + user.vaiTro + ').');
+  clearRateLimitBucket_('V53_FAIL_EM_' + (PropertiesService.getScriptProperties().getProperty('KTX_LOCK_EPOCH') || 'v53') + '_' + email);
+
+  const token = createSignedToken_(user);
+  let bundledData = null;
+  if (!payload || payload.skipInitialData !== true) {
+    try { bundledData = getInitialData_(user); } catch (e) {}
+  }
 
   return {
     ok: true,
-    token: createSignedToken_(user),
-    user: { email: user.email, hoTen: user.hoTen, vaiTro: user.vaiTro }
+    token: token,
+    user: { email: user.email, hoTen: user.hoTen, vaiTro: user.vaiTro },
+    initialData: bundledData
   };
 }
 
@@ -1435,12 +1487,14 @@ function verifyOtp_(payload, ctx) {
   if (!user || user.trangThai !== 'HOAT_DONG') {
     return { ok: false, message: 'Tài khoản không hợp lệ.' };
   }
-  appendSecurityAuditLog_('LOGIN_OTP_SUCCESS', user.email, ip, 'Đăng nhập OTP thành công.');
+  let bundledData = null;
+  try { bundledData = getInitialData_(user); } catch (e) {}
 
   return {
     ok: true,
     token: createSignedToken_(user),
-    user: { email: user.email, hoTen: user.hoTen, vaiTro: user.vaiTro }
+    user: { email: user.email, hoTen: user.hoTen, vaiTro: user.vaiTro },
+    initialData: bundledData
   };
 }
 
@@ -1463,6 +1517,7 @@ function changeMyPassword_(authUser, payload, ctx) {
   const hashed = hashPasswordSecure_(newPass);
   SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.USERS).getRange(user.rowIndex, 4).setValue(hashed);
   user.matKhau = hashed;
+  invalidateUserCache_(user.email);
   appendSecurityAuditLog_('PASSWORD_CHANGED', user.email, ip, 'Đổi mật khẩu thành công (mọi phiên cũ trên thiết bị khác đã tự động thu hồi).');
 
   return {
@@ -1476,51 +1531,53 @@ function changeMyPassword_(authUser, payload, ctx) {
 
 function getInitialData_(authUser) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const isAdmin = authUser.vaiTro === 'admin';
   let users = [];
-  if (authUser.vaiTro === 'admin') {
+  if (isAdmin) {
     const shU = ss.getSheetByName(SHEETS.USERS);
-    const uVals = shU.getDataRange().getValues();
-    for (let i = 1; i < uVals.length; i++) {
-      if (!uVals[i][0]) continue;
-      users.push({
-        email: safeStr_(uVals[i][0]),
-        hoTen: safeStr_(uVals[i][1]),
-        vaiTro: safeStr_(uVals[i][2]),
-        trangThai: safeStr_(uVals[i][4]),
-        ngayTao: safeStr_(uVals[i][5])
-      });
+    if (shU) {
+      const uVals = shU.getDataRange().getValues();
+      for (let i = 1; i < uVals.length; i++) {
+        if (!uVals[i][0]) continue;
+        users.push({
+          email: safeStr_(uVals[i][0]),
+          hoTen: safeStr_(uVals[i][1]),
+          vaiTro: safeStr_(uVals[i][2]),
+          trangThai: safeStr_(uVals[i][4]),
+          ngayTao: safeStr_(uVals[i][5])
+        });
+      }
     }
   }
 
-  let syncReport = null;
-  let oldVehSyncReport = null;
-  try { syncReport = syncFromDataSV_(ss, { silent: true }); } catch (e) {}
-  try { oldVehSyncReport = syncFromDsXeCu_(ss, { silent: true }); } catch (e) {}
+  // Đọc 1 lượt duy nhất (Single-Pass Read) — KHÔNG chạy ngầm đồng bộ nặng hay gọi HTTP ra ngoài làm chậm đăng nhập!
+  const settingsMap = getSettingsMap_(ss);
+  const roomsList = getRoomsConfigList_(ss);
+  const roomMap = {};
+  roomsList.forEach(r => { roomMap[r.phong] = r.kyHieuThe; });
 
-  // Nếu bật BankOpenAPI, chạy đối soát nhẹ khi tải dữ liệu để tự gạch nợ các đơn mới thanh toán
-  try { syncBankOpenApiPaymentsInternal_(ss, { silent: true }); } catch (e) {}
+  const studentsList = getStudentsList_(ss);
+  const vehiclesList = getVehiclesList_(ss, settingsMap, roomMap);
+  const transactionsList = getTransactionsList_(ss);
+  const paymentHistoryList = getPaymentHistoryList_(ss, transactionsList);
 
   let mailQuota = 0;
   try { mailQuota = MailApp.getRemainingDailyQuota(); } catch (e) {}
-  let webAppUrl = '';
-  try { webAppUrl = ScriptApp.getService().getUrl() || ''; } catch (e) {}
-
-  const settingsMap = getSettingsMap_(ss);
-  const boaInfo = getBankOpenApiConfigMeta_(settingsMap);
+  const boaInfo = isAdmin ? getBankOpenApiConfigMeta_(settingsMap) : {};
 
   return {
     ok: true,
     todayStr: Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'dd/MM/yyyy'),
     webAppUrl: '',
-    webhookUrl: authUser.vaiTro === 'admin' ? boaInfo.webhookUrl : '',
-    bankOpenApiMeta: authUser.vaiTro === 'admin' ? {
-      hasApiKey: boaInfo.hasApiKey,
-      maskedApiKey: boaInfo.maskedApiKey,
-      isSandboxKey: boaMetaSafe_(boaInfo).isSandboxKey,
-      hasWebhookSecret: boaInfo.hasWebhookSecret
+    webhookUrl: isAdmin ? (boaInfo.webhookUrl || '') : '',
+    bankOpenApiMeta: isAdmin ? {
+      hasApiKey: !!boaInfo.hasApiKey,
+      maskedApiKey: boaInfo.maskedApiKey || '',
+      isSandboxKey: !!boaInfo.isSandboxKey,
+      hasWebhookSecret: !!boaInfo.hasWebhookSecret
     } : {},
-    securityMeta: authUser.vaiTro === 'admin' ? getSecurityCenterMeta_(ss, settingsMap) : null,
-    securityAuditLogs: authUser.vaiTro === 'admin' ? getSecurityAuditLogsList_(ss, 30) : [],
+    securityMeta: isAdmin ? getSecurityCenterMeta_(ss, settingsMap) : null,
+    securityAuditLogs: isAdmin ? getSecurityAuditLogsList_(ss, 25) : [],
     user: {
       email: authUser.email,
       hoTen: authUser.hoTen,
@@ -1528,15 +1585,31 @@ function getInitialData_(authUser) {
       canConfirmPayment: canUserConfirmPayment_(authUser, settingsMap)
     },
     settings: settingsMap,
-    rooms: getRoomsConfigList_(ss),
-    students: getStudentsList_(ss),
-    vehicles: getVehiclesList_(ss),
-    transactions: getTransactionsList_(ss),
-    paymentHistory: getPaymentHistoryList_(ss),
+    rooms: roomsList,
+    students: studentsList,
+    vehicles: vehiclesList,
+    transactions: transactionsList,
+    paymentHistory: paymentHistoryList,
     users: users,
     mailQuota: mailQuota,
-    syncReport: syncReport,
-    oldVehSyncReport: oldVehSyncReport,
+    syncReport: null,
+    oldVehSyncReport: null,
+    dataSvPreview: [],
+    dsXeCuPreview: []
+  };
+}
+
+function getSyncSourcePreviewsAction_(authUser, payload) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const which = safeStr_(payload && payload.source).toUpperCase();
+  if (which === 'DATASV') {
+    return { ok: true, dataSvPreview: getDataSvPreviewList_(ss) };
+  }
+  if (which === 'DSXECU') {
+    return { ok: true, dsXeCuPreview: getDsXeCuPreviewList_(ss) };
+  }
+  return {
+    ok: true,
     dataSvPreview: getDataSvPreviewList_(ss),
     dsXeCuPreview: getDsXeCuPreviewList_(ss)
   };
@@ -1557,7 +1630,14 @@ function getSecurityCenterMeta_(ss, settingsMap) {
   };
 }
 
-function getSettingsMap_(ss) {
+function getSettingsMap_(ss, bypassCache) {
+  const cache = CacheService.getScriptCache();
+  if (!bypassCache) {
+    try {
+      const hit = cache.get(SETTINGS_CACHE_KEY_);
+      if (hit) return JSON.parse(hit);
+    } catch (e) {}
+  }
   const sh = ss.getSheetByName(SHEETS.SETTINGS);
   if (!sh) return {};
   const vals = sh.getDataRange().getValues();
@@ -1566,6 +1646,7 @@ function getSettingsMap_(ss) {
     const k = safeStr_(vals[i][0]);
     if (k) map[k] = safeStr_(vals[i][1]);
   }
+  try { cache.put(SETTINGS_CACHE_KEY_, JSON.stringify(map), 180); } catch (e) {}
   return map;
 }
 
@@ -1591,12 +1672,12 @@ function getStudentsList_(ss) {
   return list;
 }
 
-function getVehiclesList_(ss) {
+function getVehiclesList_(ss, optSettings, optRoomMap) {
   const sh = ss.getSheetByName(SHEETS.VEHICLES);
   if (!sh || sh.getLastRow() < 2) return [];
   const vals = sh.getRange(2, 1, sh.getLastRow() - 1, 17).getValues();
-  const settings = getSettingsMap_(ss);
-  const roomMap = getRoomPrefixMap_(ss);
+  const settings = optSettings || getSettingsMap_(ss);
+  const roomMap = optRoomMap || getRoomPrefixMap_(ss);
   const defPrefix = settings.PHONG_MAC_DINH_THE || 'T';
   const todayTs = getTodayStartTs_();
   const list = [];
@@ -1692,7 +1773,7 @@ function getTransactionsList_(ss) {
   return list;
 }
 
-function getPaymentHistoryList_(ss) {
+function getPaymentHistoryList_(ss, optTransactionsList) {
   const sh = ss.getSheetByName(SHEETS.PAYMENT_HISTORY);
   const list = [];
   const loggedMaGDs = {};
@@ -1724,8 +1805,7 @@ function getPaymentHistoryList_(ss) {
     }
   }
 
-  // Bổ sung các phiếu DA_THU lịch sử trước V5.0 để Tab Lịch Sử Thanh Toán hiển thị đầy đủ không thiếu dữ liệu cũ
-  const txs = getTransactionsList_(ss);
+  const txs = optTransactionsList || getTransactionsList_(ss);
   txs.forEach(t => {
     if (t.trangThai !== 'CHO_THANH_TOAN' && !loggedMaGDs[t.maGD]) {
       list.push({
@@ -3322,7 +3402,7 @@ function maskPublicMssv_(mssv) {
 
 function publicLookupInvoices_(payload, ctx) {
   const ip = (ctx && ctx.clientIp) || 'public';
-  const rl = checkRateLimitBucket_('PUB_LOOKUP_' + ip, 20, 60);
+  const rl = checkRateLimitBucket_('PUB_LOOKUP_GLOBAL', 180, 60);
   if (!rl.allowed) {
     return { ok: false, message: 'Bạn thao tác tra cứu quá nhanh. Vui lòng đợi 1 phút rồi thử lại.' };
   }
@@ -3333,7 +3413,13 @@ function publicLookupInvoices_(payload, ctx) {
   }
 
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  try { syncBankOpenApiPaymentsInternal_(ss, { silent: true }); } catch (e) {}
+  try {
+    const c = CacheService.getScriptCache();
+    if (!c.get('BOA_AUTO_POLL_25S')) {
+      c.put('BOA_AUTO_POLL_25S', '1', 25);
+      syncBankOpenApiPaymentsInternal_(ss, { silent: true });
+    }
+  } catch (e) {}
 
   const qLow = qRaw.toLowerCase();
   const qCard = normalizeCardCode_(qRaw);
@@ -3399,7 +3485,7 @@ function publicLookupInvoices_(payload, ctx) {
 
 function publicGetInvoiceQr_(payload, ctx) {
   const ip = (ctx && ctx.clientIp) || 'public';
-  if (!checkRateLimitBucket_('PUB_QR_' + ip, 25, 60).allowed) {
+  if (!checkRateLimitBucket_('PUB_QR_GLOBAL', 180, 60).allowed) {
     return { ok: false, message: 'Thao tác quá nhanh, vui lòng thử lại sau ít giây.' };
   }
   const maGD = safeStr_(payload && payload.maGD).slice(0, 40);
@@ -3564,13 +3650,19 @@ function publicGetInvoiceQr_(payload, ctx) {
 
 function publicCheckInvoicePaid_(payload, ctx) {
   const ip = (ctx && ctx.clientIp) || 'public';
-  if (!checkRateLimitBucket_('PUB_CHK_' + ip, 30, 60).allowed) {
+  if (!checkRateLimitBucket_('PUB_CHK_GLOBAL', 300, 60).allowed) {
     return { ok: false, paid: false, message: 'Vui lòng đợi ít giây.' };
   }
   const maGD = safeStr_(payload && payload.maGD).slice(0, 40);
   if (!maGD) return { ok: false, paid: false };
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  try { syncBankOpenApiPaymentsInternal_(ss, { silent: true }); } catch (e) {}
+  try {
+    const c = CacheService.getScriptCache();
+    if (!c.get('BOA_AUTO_POLL_25S')) {
+      c.put('BOA_AUTO_POLL_25S', '1', 25);
+      syncBankOpenApiPaymentsInternal_(ss, { silent: true });
+    }
+  } catch (e) {}
 
   const txs = getTransactionsList_(ss);
   const hit = txs.find(t => t.maGD.toUpperCase() === maGD.toUpperCase());
@@ -3613,7 +3705,14 @@ function findStudentEmailByMssv_(ss, mssv) {
   return '';
 }
 
-function getRoomsConfigList_(ss) {
+function getRoomsConfigList_(ss, bypassCache) {
+  const cache = CacheService.getScriptCache();
+  if (!bypassCache) {
+    try {
+      const hit = cache.get(ROOMS_CACHE_KEY_);
+      if (hit) return JSON.parse(hit);
+    } catch (e) {}
+  }
   const sh = ss.getSheetByName(SHEETS.ROOMS);
   if (!sh || sh.getLastRow() < 2) return [];
   const vals = sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues();
@@ -3630,6 +3729,7 @@ function getRoomsConfigList_(ss) {
     });
   }
   list.sort((a, b) => a.phong.localeCompare(b.phong, 'vi'));
+  try { cache.put(ROOMS_CACHE_KEY_, JSON.stringify(list), 180); } catch (e) {}
   return list;
 }
 
@@ -3641,6 +3741,7 @@ function getRoomPrefixMap_(ss) {
 }
 
 function saveRoomConfig_(authUser, p) {
+  invalidateRoomsCache_();
   const phong = normalizeRoomCode_(p.phong);
   if (!phong) throw new Error('Vui lòng nhập Mã phòng (VD: A002, A202).');
   const kyHieuThe = safeStr_(p.kyHieuThe).toUpperCase() === 'S' ? 'S' : 'T';
@@ -3671,6 +3772,8 @@ function saveRoomConfig_(authUser, p) {
 }
 
 function saveBatchRoomConfigs_(authUser, p) {
+  invalidateRoomsCache_();
+  invalidateSettingsCache_();
   const items = Array.isArray(p.items) ? p.items : [];
   const syncFromStudents = Boolean(p.syncFromStudents);
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -3746,6 +3849,7 @@ function saveBatchRoomConfigs_(authUser, p) {
 }
 
 function deleteRoomConfig_(authUser, p) {
+  invalidateRoomsCache_();
   const phong = normalizeRoomCode_(p.phong);
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sh = ss.getSheetByName(SHEETS.ROOMS);
@@ -5255,6 +5359,7 @@ function saveSettings_(authUser, p, ctx) {
 }
 
 function updateSingleSetting_(ss, key, value) {
+  invalidateSettingsCache_();
   const sh = ss.getSheetByName(SHEETS.SETTINGS);
   const vals = sh.getDataRange().getValues();
   for (let i = 1; i < vals.length; i++) {
@@ -5293,6 +5398,7 @@ function saveUser_(authUser, p, ctx) {
         nextPassHash = hashPasswordSecure_(nextPassHash);
       }
       sh.getRange(i + 1, 2, 1, 4).setValues([[hoTen, vaiTro, nextPassHash, trangThai]]);
+      invalidateUserCache_(email);
       appendSecurityAuditLog_('USER_UPDATED', authUser.email, ip, 'Cập nhật tài khoản ' + email + ' -> vaiTro=' + vaiTro + ', trangThai=' + trangThai);
       return { ok: true, message: 'Đã cập nhật quyền & mã hóa bảo mật cho ' + email, users: getInitialData_(authUser).users };
     }
@@ -5317,6 +5423,7 @@ function deleteUser_(authUser, p, ctx) {
   for (let i = 1; i < vals.length; i++) {
     if (safeStr_(vals[i][0]).toLowerCase() === email) {
       sh.deleteRow(i + 1);
+      invalidateUserCache_(email);
       appendSecurityAuditLog_('USER_DELETED', authUser.email, (ctx && ctx.clientIp) || '', 'Đã xóa tài khoản ' + email);
       return { ok: true, message: 'Đã xóa tài khoản ' + email, users: getInitialData_(authUser).users };
     }

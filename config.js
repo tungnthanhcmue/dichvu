@@ -1,1 +1,1 @@
-/* Đã gộp cấu hình GAS_API_URL vào dòng 5 của app.js và tắt hoàn toàn hộp thoại Kết nối API trên giao diện. */
+/* V5.4 Turbo: Đã tắt hoàn toàn kết nối API ở màn hình đăng nhập. Cấu hình API chỉ nằm trong app.js và Tab 5 sau khi Admin đăng nhập. */

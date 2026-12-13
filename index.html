@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Quản Lý Phí Dịch Vụ &amp; Sạc Xe Điện - KTX HCMUE</title>
-  <link rel="stylesheet" href="./style.css?v=5.3.0">
+  <link rel="stylesheet" href="./style.css?v=5.4.0">
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
 <body>
@@ -332,7 +332,7 @@
           </div>
 
           <div class="toolbar">
-            <input type="text" id="filterTxSearch" class="form-control" style="max-width:255px;" placeholder="Tìm Mã PT, Số thẻ, Biển số, MSSV..." oninput="renderTransactions()">
+            <input type="text" id="filterTxSearch" class="form-control" style="max-width:255px;" placeholder="Tìm Mã PT, Số thẻ, Biển số, MSSV..." oninput="debouncedRender('tx')">
             <select id="filterTxStatus" class="form-control" style="max-width:225px;font-weight:600;" onchange="renderTransactions()">
               <option value="ALL">-- Mọi trạng thái thanh toán --</option>
               <option value="CHO_THANH_TOAN">⏳ Chờ thanh toán (Chưa lên hạn)</option>
@@ -650,7 +650,7 @@
           <div class="zone-bar-grid" id="payHistStatsGrid" style="margin-bottom:12px;"></div>
 
           <div class="toolbar">
-            <input type="text" id="filterPayHistSearch" class="form-control" style="max-width:270px;" placeholder="Tìm Mã PT, Số thẻ, Biển số, MSSV, Họ tên..." oninput="renderPaymentHistory()">
+            <input type="text" id="filterPayHistSearch" class="form-control" style="max-width:270px;" placeholder="Tìm Mã PT, Số thẻ, Biển số, MSSV, Họ tên..." oninput="debouncedRender('payHist')">
             <select id="filterPayHistActor" class="form-control" style="max-width:255px;" onchange="renderPaymentHistory()">
               <option value="ALL">-- Tất cả User bấm thanh toán &amp; Tự động --</option>
             </select>
@@ -715,7 +715,7 @@
           <div class="zone-bar-grid" id="zoneCapacityGrid"></div>
 
           <div class="toolbar">
-            <input type="text" id="filterVehSearch" class="form-control" style="max-width:260px;" placeholder="Tìm Số thẻ (T001, S001, T401), Biển số, Họ tên..." oninput="renderVehicles()">
+            <input type="text" id="filterVehSearch" class="form-control" style="max-width:260px;" placeholder="Tìm Số thẻ (T001, S001, T401), Biển số, Họ tên..." oninput="debouncedRender('veh')">
             <select id="filterVehType" class="form-control" style="max-width:240px;" onchange="renderVehicles()">
               <option value="ALL">-- Mọi nhóm thẻ &amp; phân loại xe --</option>
               <option value="XE_NOI_TRU_T">Nội trú - Thẻ chữ T (T001–T399)</option>
@@ -787,7 +787,7 @@
             <span class="badge badge-paid" id="uiSyncMetaBadge">Tự động khi mở &amp; sửa sheet</span>
           </div>
           <div class="toolbar">
-            <input type="text" id="filterSvSearch" class="form-control" style="max-width:320px;" placeholder="Tìm theo MSSV, Họ tên, Phòng, Email, Khoa..." oninput="renderStudents()">
+            <input type="text" id="filterSvSearch" class="form-control" style="max-width:320px;" placeholder="Tìm theo MSSV, Họ tên, Phòng, Email, Khoa..." oninput="debouncedRender('sv')">
             <select id="filterSvGender" class="form-control" style="max-width:230px;" onchange="renderStudents()">
               <option value="ALL">-- Mọi nhóm thẻ phòng --</option>
               <option value="T">Phòng cài thẻ chữ T (T001–T399)</option>
@@ -933,8 +933,29 @@
         </div>
       </section>
 
-      <!-- TAB 5: CẤU HÌNH ĐƠN GIÁ, DẢI SỐ THẺ XE, HỌC KỲ & MẪU MAIL -->
+      <!-- TAB 5: CẤU HÌNH ĐƠN GIÁ, DẢI SỐ THẺ XE, HỌC KỲ & MẪU MAIL (CHỈ DÀNH CHO ADMIN) -->
       <section id="tabSettings" class="tab-pane hidden">
+        <div class="card" id="adminBackendApiCard" style="border:1.5px solid #93c5fd;background:linear-gradient(180deg,#f8fbff 0%,#ffffff 100%);">
+          <div class="card-header" style="flex-wrap:wrap;gap:8px;">
+            <span class="card-title">0. 🔌 Kết Nối Máy Chủ API Backend (Chỉ Hiển Thị Sau Khi Admin Đăng Nhập)</span>
+            <span id="uiAdminApiBadge" class="badge badge-nam">Đang kiểm tra...</span>
+          </div>
+          <div style="font-size:12.5px;color:#334155;margin-bottom:10px;line-height:1.5;">
+            Đường dẫn Web App (<code>.../exec</code>) được bảo vệ bên trong trang Quản trị (ẩn hoàn toàn khỏi màn hình đăng nhập công khai). Bạn có thể dán trực tiếp tại đây để kết nối ngay, hoặc bấm <strong>Xuất tệp app.js đã nhúng Link API</strong> để đẩy lên GitHub cho toàn bộ thiết bị cùng sử dụng.
+          </div>
+          <div class="form-grid">
+            <div class="form-group" style="grid-column: span 2;">
+              <label for="inpAdminGasExecUrl">URL Web App Google Apps Script (kết thúc bằng <code>/exec</code>)</label>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input type="url" id="inpAdminGasExecUrl" class="form-control" style="flex:1;min-width:260px;" placeholder="https://script.google.com/macros/s/AKfycb.../exec">
+                <button type="button" class="btn btn-primary btn-sm" id="btnAdminSaveGasUrl" onclick="adminSaveAndTestGasUrl()">⚡ Kiểm tra tốc độ &amp; Kết nối</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="adminDownloadEmbeddedAppJs()">📥 Xuất tệp app.js đã nhúng Link API</button>
+              </div>
+              <div id="uiAdminApiLatencyMsg" style="font-size:12px;color:var(--muted);margin-top:6px;"></div>
+            </div>
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-header"><span class="card-title">1. Đơn Giá Gửi Xe Nội Trú, 4 Loại Xe Ngoài (Gồm Loại 4 - Sacombank), Sạc Xe Điện &amp; Dịch Vụ Khác</span></div>
           <div class="form-grid">
@@ -1496,6 +1517,6 @@
 
   <div id="toast" class="toast"></div>
 
-  <script src="./app.js?v=5.3.0"></script>
+  <script src="./app.js?v=5.4.0"></script>
 </body>
 </html>
