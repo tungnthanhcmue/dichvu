@@ -1,0 +1,1534 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quản Lý Phí Dịch Vụ &amp; Sạc Xe Điện - KTX HCMUE</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+</head>
+<body>
+
+  <!-- MÀN HÌNH ĐĂNG NHẬP & CỔNG SINH VIÊN TRA CỨU HÓA ĐƠN QUÉT MÃ QR THANH TOÁN -->
+  <div id="loginScreen" class="login-wrap">
+    <div class="login-card" style="max-width:520px;">
+      <div class="login-title">
+        <h1>KÝ TÚC XÁ HCMUE</h1>
+        <p>Quản Lý Phí Dịch Vụ &amp; Bãi Xe • Tra Cứu Hóa Đơn VietQR • Gạch Nợ Tự Động BankOpenAPI</p>
+        <div style="margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;">
+          <span id="uiApiConnBadge" style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:3px 10px;border-radius:999px;background:#fef3c7;color:#92400e;border:1px solid #fde68a;">🟠 Dữ liệu mẫu (Chưa gắn URL Code.gs)</span>
+          <button type="button" id="btnOpenApiModalLogin" class="btn btn-outline btn-sm" style="padding:2px 9px;font-size:11.5px;" onclick="openApiConfigModal()">⚙️ Kết nối API</button>
+        </div>
+      </div>
+
+      <!-- Chuyển đổi giữa Đăng nhập Quản trị và Sinh viên tra cứu Hóa đơn QR -->
+      <div class="mode-tabs" style="margin-bottom:14px;">
+        <button type="button" id="btnPortalStaff" class="mode-tab active" onclick="switchLoginPortalView('STAFF')">🔐 Quản trị / Thu ngân</button>
+        <button type="button" id="btnPortalStudent" class="mode-tab" onclick="switchLoginPortalView('STUDENT')">🔍 Tra cứu Hóa đơn &amp; Mã QR</button>
+      </div>
+
+      <!-- Khối 1: Đăng nhập Cán bộ / Quản trị -->
+      <div id="staffLoginPanel">
+        <div class="mode-tabs">
+          <button type="button" id="tabModePass" class="mode-tab active" onclick="switchLoginMode('pass')">Mật khẩu</button>
+          <button type="button" id="tabModeOtp" class="mode-tab" onclick="switchLoginMode('otp')">Mã OTP Gmail</button>
+        </div>
+        <div class="form-group">
+          <label for="loginEmail">Email tài khoản</label>
+          <input type="email" id="loginEmail" class="form-control" placeholder="admin@ktxhcmue.com" value="admin@ktxhcmue.com">
+        </div>
+        <div id="passGroup" class="form-group">
+          <label for="loginPass">Mật khẩu</label>
+          <input type="password" id="loginPass" class="form-control" placeholder="Mặc định: 123456" onkeydown="if(event.key==='Enter') doLoginPassword()">
+          <button type="button" class="btn btn-primary" style="margin-top:12px;width:100%" id="btnLoginPass" onclick="doLoginPassword()">Đăng nhập</button>
+        </div>
+        <div id="otpGroup" class="form-group hidden">
+          <div style="display:flex;gap:8px;margin-bottom:8px;">
+            <input type="text" id="loginOtp" class="form-control" placeholder="6 số OTP" maxlength="6">
+            <button type="button" class="btn btn-outline" id="btnSendOtp" onclick="doRequestOtp()">Gửi OTP</button>
+          </div>
+          <button type="button" class="btn btn-primary" style="width:100%" onclick="doVerifyOtp()">Xác nhận OTP</button>
+        </div>
+        <div style="margin-top:12px;text-align:center;">
+          <button type="button" class="btn btn-ev btn-sm" style="width:100%;justify-content:center;" onclick="switchLoginPortalView('STUDENT')">
+            📱 Sinh viên bấm vào đây để Tra cứu Hóa đơn chưa thanh toán &amp; Quét mã QR
+          </button>
+        </div>
+        <div id="previewDemoBox" class="demo-hint hidden">
+          <span>Chế độ xem thử dữ liệu mẫu (admin / 123456)</span>
+          <button type="button" class="btn btn-success btn-sm" onclick="quickDemoLogin()">Vào nhanh</button>
+        </div>
+      </div>
+
+      <!-- Khối 2: Sinh viên & Khách gửi xe Tra cứu Hóa đơn chưa thanh toán -> Hiện mã VietQR -->
+      <div id="studentLookupPanel" class="hidden">
+        <div style="font-size:12.5px;color:#0f4c81;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:9px 12px;margin-bottom:10px;line-height:1.45;">
+          Nhập <strong>MSSV</strong>, <strong>Số thẻ xe</strong> (VD: <code>T001</code>, <code>S001</code>, <code>T402</code>), <strong>Biển số xe</strong> hoặc <strong>Mã phiếu thu</strong> để xem hóa đơn chưa thanh toán và lấy mã <strong>VietQR</strong>.
+        </div>
+        <div style="display:flex;gap:8px;margin-bottom:8px;">
+          <input type="text" id="pubInvoiceQuery" class="form-control" placeholder="Nhập MSSV / Số thẻ xe (VD: T402) / Mã PT..." onkeydown="if(event.key==='Enter') runPublicInvoiceLookup()">
+          <button type="button" class="btn btn-primary" id="btnPubLookup" onclick="runPublicInvoiceLookup()" style="white-space:nowrap;">Tra cứu</button>
+        </div>
+        <div id="pubDemoQuickChips" class="hidden" style="font-size:11.5px;color:var(--muted);margin-bottom:8px;">
+          Thử nhanh:
+          <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px;font-size:11px;" onclick="quickFillStudentLookup('T402')">Thẻ T402 (Đang nợ 200k)</button>
+          <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px;font-size:11px;" onclick="quickFillStudentLookup('49.01.601.025')">49.01.601.025 (Đã đóng)</button>
+        </div>
+        <div id="pubLookupResultArea"></div>
+        <div id="pubQrPaymentBox" class="qr-box-card hidden"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- GIAO DIỆN CHÍNH -->
+  <div id="mainApp" class="hidden">
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-badge">HCMUE</div>
+        <div class="brand-text">
+          <h2>HỆ THỐNG QUẢN LÝ PHÍ DỊCH VỤ &amp; BÃI XE KÝ TÚC XÁ</h2>
+          <span>Thẻ xe theo Phòng (T/S) • Xe ngoài L1/L2/L3 (T401–T599) • Xe khách Tiếng Anh AV &amp; TA (0đ, Không hết hạn) • Đồng bộ DS Xe Cũ &amp; DataSV</span>
+        </div>
+      </div>
+      <div class="user-box">
+        <div>
+          <div id="uiUserName" style="font-weight:700;"></div>
+          <div id="uiUserEmail" style="font-size:11px;opacity:0.85;"></div>
+        </div>
+        <span id="uiUserRole" class="role-pill"></span>
+        <button type="button" class="btn btn-outline btn-sm" onclick="openApiConfigModal()" title="Cấu hình URL Google Apps Script Backend">⚙️ API</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="refreshAllData()">Đồng bộ</button>
+        <button type="button" class="btn btn-danger btn-sm" onclick="logout()">Thoát</button>
+      </div>
+    </header>
+
+    <nav class="nav-tabs">
+      <button type="button" class="nav-btn active" data-tab="tabCollect" onclick="switchTab('tabCollect')">1. Lập phiếu thu &amp; Lịch sử</button>
+      <button type="button" class="nav-btn" data-tab="tabBatchCollect" onclick="switchTab('tabBatchCollect')">1B. Thu tiền xe hàng loạt</button>
+      <button type="button" class="nav-btn" data-tab="tabPaymentHistory" id="navPaymentHistory" onclick="switchTab('tabPaymentHistory')">1C. Lịch sử thanh toán</button>
+      <button type="button" class="nav-btn" data-tab="tabVehicles" onclick="switchTab('tabVehicles')">2. Data Xe &amp; Sạc Điện (2 Bãi + Xe ngoài)</button>
+      <button type="button" class="nav-btn" data-tab="tabStudents" onclick="switchTab('tabStudents')">3. Data Sinh Viên</button>
+      <button type="button" class="nav-btn" data-tab="tabRooms" id="navRooms" onclick="switchTab('tabRooms')">Phòng (Cài thẻ T / S)</button>
+      <button type="button" class="nav-btn" data-tab="tabReport" id="navReport" onclick="switchTab('tabReport')">4. Tổng hợp doanh thu</button>
+      <button type="button" class="nav-btn" data-tab="tabSettings" id="navSettings" onclick="switchTab('tabSettings')">5. Cấu hình Giá, Dải thẻ &amp; Học kỳ</button>
+      <button type="button" class="nav-btn" data-tab="tabUsers" id="navUsers" onclick="switchTab('tabUsers')">6. Phân quyền</button>
+    </nav>
+
+    <main class="container">
+      <!-- Datalist gợi ý nhanh Số thẻ xe, Biển số xe và MSSV -->
+      <datalist id="dlStudents"></datalist>
+      <datalist id="dlRooms"></datalist>
+      <datalist id="dlVehiclesPlate"></datalist>
+      <datalist id="dlVehiclesCard"></datalist>
+
+      <!-- TAB 1: LẬP PHIẾU THU + TỰ ĐỘNG PHÂN BÃI T/S + XE NGOÀI L1/L2/L3 + SẠC XE ĐIỆN THÁNG -->
+      <section id="tabCollect" class="tab-pane">
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Lập Phiếu Thu Dịch Vụ (Tự động cấp thẻ T001–T399 / S001–S999 theo Phòng ở • Xe ngoài T401–T599 • Sạc xe điện)</span>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <span id="quickPriceHint" style="font-size:12.5px;color:var(--primary);font-weight:700;"></span>
+              <button type="button" class="btn btn-ev btn-sm" onclick="switchTab('tabBatchCollect')">Lập phiếu thu xe hàng loạt &rarr;</button>
+            </div>
+          </div>
+
+          <div id="billingModeWrap">
+            <div style="font-size:12px;font-weight:700;color:#334155;margin-bottom:6px;">Chế độ thu phí:</div>
+            <div class="mode-pills">
+              <button type="button" class="mode-pill" data-mode="MOT_THANG" onclick="setBillingMode('MOT_THANG')">Thu từng tháng (1 tháng)</button>
+              <button type="button" class="mode-pill" data-mode="NHIEU_THANG" onclick="setBillingMode('NHIEU_THANG')">Thu nhiều tháng (Gộp tháng)</button>
+              <button type="button" class="mode-pill" data-mode="HOC_KY" onclick="setBillingMode('HOC_KY')">Thu theo Học kỳ</button>
+              <button type="button" class="mode-pill" data-mode="LE" id="pillModeLe" onclick="setBillingMode('LE')">Thu theo lượt / hồ sơ</button>
+            </div>
+          </div>
+
+          <div id="entityPaidBanner" class="status-banner hidden"></div>
+
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="txLoai">Loại dịch vụ *</label>
+              <select id="txLoai" class="form-control" onchange="onServiceTypeChange()">
+                <option value="XE_NOI_TRU">1. Tiền xe nội trú (Tự động chữ T / S theo Phòng)</option>
+                <option value="SAC_DIEN">2. ⚡ Tiền sạc xe điện (SV có xe điện - Thu theo tháng)</option>
+                <option value="XE_NGOAI_1">3. Tiền xe ngoài - Loại 1 (T401–T599)</option>
+                <option value="XE_NGOAI_2">4. Tiền xe ngoài - Loại 2 (T401–T599)</option>
+                <option value="XE_NGOAI_3">5. Tiền xe ngoài - Loại 3 (T401–T599)</option>
+                <option value="XE_NGOAI_4">6. Tiền xe ngoài - Loại 4 - Sacombank (T401–T599)</option>
+                <option value="TU_LANH">7. Tiền tủ lạnh</option>
+                <option value="HS_MOI">8. Hồ sơ sinh viên mới</option>
+                <option value="MAY_GIAT">9. Tiền máy giặt</option>
+                <option value="XE_LUOT">10. Tiền xe lượt</option>
+              </select>
+            </div>
+
+            <div class="form-group" id="grpBaiNoiTru">
+              <label for="txBaiNoiTru">Nhóm thẻ xe nội trú (Tự động theo Phòng) *</label>
+              <select id="txBaiNoiTru" class="form-control" onchange="onNoiTruZoneChange()">
+                <option value="XE_NOI_TRU_T">Chữ T - Bãi trước (T001 – T399)</option>
+                <option value="XE_NOI_TRU_S">Chữ S - Bãi sau (S001 – S999)</option>
+              </select>
+            </div>
+
+            <div class="form-group" id="grpMssv">
+              <label for="txMssv">MSSV (Chọn SV để tự lấy Phòng &amp; Chữ thẻ T/S)</label>
+              <input type="text" id="txMssv" list="dlStudents" class="form-control" placeholder="Nhập/chọn MSSV..." oninput="onMssvInput()">
+            </div>
+
+            <div class="form-group" id="grpSoTheXe">
+              <label for="txSoTheXe" id="lblSoTheXe">Số thẻ xe (T001–T399 / S001–S999)</label>
+              <div style="display:flex;gap:6px;">
+                <input type="text" id="txSoTheXe" list="dlVehiclesCard" class="form-control" placeholder="Nhập hoặc bấm Cấp mã..." oninput="onCardCodeInput()" style="font-weight:700;">
+                <button type="button" class="btn btn-outline btn-sm" id="btnAutoCardTx" onclick="suggestNextCardInTx()" title="Tự động lấy số thẻ trống tiếp theo đúng bãi">Cấp mã</button>
+              </div>
+            </div>
+
+            <div class="form-group" id="grpBienSo">
+              <label for="txBienSo" id="lblBienSo">Biển số xe *</label>
+              <input type="text" id="txBienSo" list="dlVehiclesPlate" class="form-control" placeholder="VD: 59-X3 123.45" oninput="onPlateInput()">
+            </div>
+
+            <div class="form-group">
+              <label for="txHoTen">Họ và tên người nộp *</label>
+              <input type="text" id="txHoTen" class="form-control" placeholder="Tự điền hoặc nhập tay">
+            </div>
+
+            <div class="form-group">
+              <label for="txPhong">Phòng KTX (VD: A002 &rarr; S, A202 &rarr; T)</label>
+              <input type="text" id="txPhong" list="dlRooms" class="form-control" placeholder="VD: A002, A202..." oninput="onTxPhongInput()">
+            </div>
+
+            <div class="form-group">
+              <label for="txEmail">Email sinh viên / chủ xe</label>
+              <input type="email" id="txEmail" class="form-control" placeholder="mssv@student.hcmue.edu.vn">
+            </div>
+
+            <div class="form-group hidden" id="grpHocKy">
+              <label for="txHocKySelect">Chọn Học kỳ áp dụng</label>
+              <select id="txHocKySelect" class="form-control" onchange="applySemesterPreset()">
+                <option value="HK1">Học kỳ 1</option>
+                <option value="HK2">Học kỳ 2</option>
+                <option value="HKHE">Học kỳ Hè</option>
+                <option value="CUSTOM">Tùy chỉnh mốc ngày học kỳ</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="txSoLuong" id="lblSoLuong">Số tháng thu</label>
+              <input type="number" id="txSoLuong" class="form-control" value="1" min="0.5" step="0.5" oninput="onMonthsOrQtyChange()">
+            </div>
+
+            <div class="form-group" id="grpTuNgay">
+              <label for="txTuNgay">Tính từ ngày</label>
+              <input type="date" id="txTuNgay" class="form-control" onchange="onStartDateChange()">
+            </div>
+
+            <div class="form-group" id="grpDenNgay">
+              <label for="txDenNgay">Thu đến hết ngày (Hạn mới)</label>
+              <input type="date" id="txDenNgay" class="form-control" onchange="updateKyMoTaText()">
+            </div>
+
+            <div class="form-group">
+              <label for="txKyMoTa">Mô tả kỳ thu</label>
+              <input type="text" id="txKyMoTa" class="form-control" placeholder="VD: 1 tháng (01/12/2026 - 31/12/2026)">
+            </div>
+
+            <div class="form-group">
+              <label for="txDonGia">Đơn giá (VNĐ)</label>
+              <input type="number" id="txDonGia" class="form-control" value="0" min="0" oninput="calcTxTotal()">
+            </div>
+
+            <div class="form-group">
+              <label for="txThanhTien">Tổng thành tiền phiếu thu (VNĐ)</label>
+              <input type="text" id="txThanhTien" class="form-control" readonly style="font-weight:800;background:#f8fafc;color:var(--primary);">
+            </div>
+
+            <div class="form-group">
+              <label for="txPhuongThuc">Phương thức thanh toán</label>
+              <select id="txPhuongThuc" class="form-control">
+                <option value="CHUYEN_KHOAN">Chuyển khoản / VietQR</option>
+                <option value="TIEN_MAT">Tiền mặt tại quầy</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="txGhiChu">Ghi chú phiếu thu</label>
+              <input type="text" id="txGhiChu" class="form-control" placeholder="Ghi chú thêm (nếu có)">
+            </div>
+          </div>
+
+          <!-- HỘP THU KÈM PHÍ SẠC XE ĐIỆN THEO THÁNG KHI ĐANG THU TIỀN GỬI XE -->
+          <div id="evAddonWrap" class="ev-addon-box">
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:#0f766e;cursor:pointer;">
+              <input type="checkbox" id="chkThuKemSac" onchange="onToggleBundledCharging()">
+              <span>⚡ Sinh viên có xe điện — Lập kèm phiếu thu tiền sạc điện theo tháng (tự động tách phiếu sạc riêng)</span>
+            </label>
+            <div id="evAddonFields" class="form-grid hidden" style="margin-top:10px;">
+              <div class="form-group">
+                <label for="txSoThangSac">Số tháng sạc điện *</label>
+                <input type="number" id="txSoThangSac" class="form-control" value="1" min="1" oninput="recalcBundledChargingDates()">
+              </div>
+              <div class="form-group">
+                <label for="txDonGiaSac">Đơn giá sạc điện / tháng (VNĐ)</label>
+                <input type="number" id="txDonGiaSac" class="form-control" value="100000" min="0" oninput="calcTxTotal()">
+              </div>
+              <div class="form-group">
+                <label for="txSacTuNgay">Sạc tính từ ngày</label>
+                <input type="date" id="txSacTuNgay" class="form-control" onchange="recalcBundledChargingDates()">
+              </div>
+              <div class="form-group">
+                <label for="txSacDenNgay">Sạc đến hết ngày (Hạn sạc mới)</label>
+                <input type="date" id="txSacDenNgay" class="form-control">
+              </div>
+            </div>
+          </div>
+
+          <div style="margin-top:10px;display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap;">
+            <span style="font-size:12px;color:#b45309;font-weight:600;">* Phiếu mới tạo sẽ ở trạng thái <strong>Chờ thanh toán</strong> (chưa tăng hạn). Khi khách nộp tiền, bấm <strong>Thanh toán</strong> ở mục Phiếu thu bên dưới để cập nhật hạn mới.</span>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline" onclick="resetTxForm()">Làm mới phiếu</button>
+              <button type="button" class="btn btn-primary" id="btnSubmitTx" onclick="submitTransaction()">Tạo phiếu thu (Chờ thanh toán)</button>
+            </div>
+          </div>
+
+          <!-- BẢNG LỊCH SỬ THU TRƯỚC ĐÓ -->
+          <div id="inlineHistoryBox" class="history-panel hidden">
+            <div style="font-size:13px;font-weight:700;color:var(--primary);margin-bottom:8px;" id="inlineHistoryTitle">
+              Lịch sử các lần đóng phí trước đó
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Mã PT</th>
+                    <th>Ngày lập</th>
+                    <th>Dịch vụ</th>
+                    <th>Số thẻ &amp; Biển số</th>
+                    <th>Chế độ / Kỳ</th>
+                    <th>Từ ngày</th>
+                    <th>Hạn dự kiến / Hạn mới</th>
+                    <th>Trạng thái</th>
+                    <th>Số tiền</th>
+                  </tr>
+                </thead>
+                <tbody id="inlineHistoryBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- SỔ CÁI & XÁC NHẬN THANH TOÁN PHIẾU THU -->
+        <div class="card" id="ledgerCardSection">
+          <div class="card-header">
+            <div>
+              <span class="card-title">Mục Phiếu Thu &amp; Xác Nhận Thanh Toán (Thanh Toán Xong Mới Cập Nhật Ngày Hạn Mới)</span>
+              <div style="font-size:12px;color:var(--muted);margin-top:3px;">
+                Tích chọn từng phiếu hoặc chọn hàng loạt phiếu <strong>Chờ thanh toán</strong> rồi bấm xác nhận thanh toán để hệ thống nâng ngày hạn mới vào <code>DataXe</code> / <code>DataSinhVien</code>
+              </div>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" id="btnExportTx" onclick="exportTransactionsCsv()">Xuất Excel (CSV)</button>
+          </div>
+
+          <!-- Thanh thao tác thanh toán hàng loạt phiếu thu -->
+          <div class="batch-summary-bar" style="margin-bottom:12px;background:#f0fdf4;border-color:#bbf7d0;">
+            <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;">
+              <span>Đang chờ thanh toán: <strong id="txStatPendingCount" style="color:#b45309;">0</strong> phiếu (<strong id="txStatPendingMoney" style="color:#b45309;">0 đ</strong>)</span>
+              <span>Đã tích chọn thanh toán: <strong id="txStatSelectedCount" style="color:var(--primary);">0</strong> phiếu</span>
+              <span>Tổng tiền thanh toán đã chọn: <strong id="txStatSelectedMoney" style="font-size:15px;color:var(--success);">0 đ</strong></span>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="selectAllPendingTransactions()">Chọn tất cả phiếu chờ thanh toán</button>
+              <button type="button" class="btn btn-warning btn-sm" id="btnBatchSendPayMail" onclick="sendSelectedPaymentEmails()">📧 Gửi mail đề nghị thanh toán (Admin)</button>
+              <button type="button" class="btn btn-ev btn-sm" id="btnSyncBoaTop" onclick="runManualBankOpenApiSync()">🔄 Đối soát gạch nợ BankOpenAPI</button>
+              <button type="button" class="btn btn-success btn-sm" id="btnBatchConfirmPay" onclick="confirmSelectedTransactionsPayment()">💳 Thanh toán hàng loạt &amp; Cập nhật ngày mới</button>
+            </div>
+          </div>
+
+          <div class="toolbar">
+            <input type="text" id="filterTxSearch" class="form-control" style="max-width:255px;" placeholder="Tìm Mã PT, Số thẻ, Biển số, MSSV..." oninput="renderTransactions()">
+            <select id="filterTxStatus" class="form-control" style="max-width:225px;font-weight:600;" onchange="renderTransactions()">
+              <option value="ALL">-- Mọi trạng thái thanh toán --</option>
+              <option value="CHO_THANH_TOAN">⏳ Chờ thanh toán (Chưa lên hạn)</option>
+              <option value="DA_THU">✅ Đã thanh toán (Đã lên hạn)</option>
+            </select>
+            <select id="filterTxType" class="form-control" style="max-width:225px;" onchange="renderTransactions()">
+              <option value="ALL">-- Tất cả dịch vụ --</option>
+              <option value="XE_NOI_TRU_T">Xe nội trú - Thẻ chữ T (T001–T399)</option>
+              <option value="XE_NOI_TRU_S">Xe nội trú - Thẻ chữ S (S001–S999)</option>
+              <option value="SAC_DIEN">⚡ Tiền sạc xe điện (Theo tháng)</option>
+              <option value="XE_NGOAI_1">Xe ngoài - Loại 1 (T401–T599)</option>
+              <option value="XE_NGOAI_2">Xe ngoài - Loại 2 (T401–T599)</option>
+              <option value="XE_NGOAI_3">Xe ngoài - Loại 3 (T401–T599)</option>
+              <option value="XE_NGOAI_4">Xe ngoài - Loại 4 - Sacombank (T401–T599)</option>
+              <option value="TU_LANH">Tiền tủ lạnh</option>
+              <option value="HS_MOI">Hồ sơ sinh viên mới</option>
+              <option value="MAY_GIAT">Tiền máy giặt</option>
+              <option value="XE_LUOT">Tiền xe lượt</option>
+            </select>
+            <select id="filterTxMode" class="form-control" style="max-width:175px;" onchange="renderTransactions()">
+              <option value="ALL">-- Mọi chế độ thu --</option>
+              <option value="MOT_THANG">Từng tháng (1 tháng)</option>
+              <option value="NHIEU_THANG">Nhiều tháng</option>
+              <option value="HOC_KY">Theo học kỳ</option>
+              <option value="LE">Theo lượt / hồ sơ</option>
+            </select>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:34px;"><input type="checkbox" id="chkAllPendingTx" onchange="toggleAllPendingTxCheckboxes(this.checked)" title="Tích chọn tất cả phiếu đang chờ thanh toán"></th>
+                  <th>Mã PT</th>
+                  <th>Ngày lập</th>
+                  <th>Dịch vụ</th>
+                  <th>Chế độ &amp; Kỳ thu</th>
+                  <th>Hạn dự kiến / Ngày mới</th>
+                  <th>Sinh viên / Người nộp</th>
+                  <th>Phòng</th>
+                  <th>Số thẻ &amp; Biển số xe</th>
+                  <th>SL</th>
+                  <th>Thành tiền</th>
+                  <th>Trạng thái</th>
+                  <th>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="txTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 1B: LẬP PHIẾU THU TIỀN XE HÀNG LOẠT (DÁN TỪ EXCEL / XE HẾT HẠN / XE MỚI) -->
+      <section id="tabBatchCollect" class="tab-pane hidden">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <span class="card-title">Lập Phiếu Thu Tiền Xe &amp; Sạc Xe Điện Hàng Loạt</span>
+              <div style="font-size:12px;color:var(--muted);margin-top:3px;">
+                1. Dán MSSV tự tra DataSinhVien &amp; DataXe • 2. Thu hết hạn theo Số tháng × Đơn giá • 3. Thu xe mới từ Ngày ĐK đến Hạn cuối (&lt;16 đủ tháng, &ge;16 tính 0,5 tháng) &amp; Xuất Excel
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-ev btn-sm" id="btnExportBatchExcelTop" onclick="exportBatchCollectionExcel()">Xuất danh sách Excel thu tiền (.xls)</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="downloadBatchExcelTemplate()">Tải file mẫu Excel (.csv)</button>
+            </div>
+          </div>
+
+          <!-- Bước 1: Thiết lập kỳ thu mặc định (Áp dụng cho Nguồn 1 & Nguồn 2: Đơn giá × Số tháng, không tính từ ngày đến ngày) -->
+          <div class="batch-panel-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+              <div style="font-size:12.5px;font-weight:700;color:var(--primary);">
+                Bước 1. Cấu hình số tháng thu mặc định &amp; phương thức thanh toán cho cả lô (Thành tiền = Đơn giá &times; Số tháng)
+              </div>
+              <span id="batchStep1ModeHint" class="badge badge-mode">Áp dụng Số tháng mặc định cho Dán Excel &amp; Danh sách hết hạn</span>
+            </div>
+            <input type="hidden" id="batchDefaultTuNgay">
+            <div class="form-grid">
+              <div class="form-group" id="grpBatchCheDoWrap">
+                <label for="batchCheDo">Chế độ thu mặc định</label>
+                <select id="batchCheDo" class="form-control" onchange="onBatchPeriodConfigChange()">
+                  <option value="MOT_THANG">Thu từng tháng (1 tháng)</option>
+                  <option value="NHIEU_THANG">Thu gộp nhiều tháng</option>
+                  <option value="HOC_KY">Thu theo Học kỳ</option>
+                </select>
+              </div>
+              <div class="form-group hidden" id="grpBatchHocKy">
+                <label for="batchHocKy">Chọn Học kỳ</label>
+                <select id="batchHocKy" class="form-control" onchange="onBatchPeriodConfigChange()">
+                  <option value="HK1">Học kỳ 1</option>
+                  <option value="HK2">Học kỳ 2</option>
+                  <option value="HKHE">Học kỳ Hè</option>
+                </select>
+              </div>
+              <div class="form-group" id="grpBatchSoThangWrap">
+                <label for="batchSoThang">Số tháng mặc định (Không tính lẻ từ ngày–đến ngày)</label>
+                <input type="number" id="batchSoThang" class="form-control" value="1" min="0.5" step="0.5" readonly oninput="onBatchPeriodConfigChange()">
+              </div>
+              <div class="form-group">
+                <label for="batchPhuongThuc">Phương thức thanh toán lô</label>
+                <select id="batchPhuongThuc" class="form-control">
+                  <option value="CHUYEN_KHOAN">Chuyển khoản / VietQR</option>
+                  <option value="TIEN_MAT">Tiền mặt tại quầy</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="batchGhiChuChung">Ghi chú chung cho lô phiếu</label>
+                <input type="text" id="batchGhiChuChung" class="form-control" placeholder="VD: Thu tiền gửi xe đợt HK1 2026-2027">
+              </div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-top:4px;">
+              <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;">
+                <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:#0f766e;cursor:pointer;">
+                  <input type="checkbox" id="batchAutoBundleEv">
+                  <span>⚡ Tự động tích "Thu kèm sạc điện theo tháng" nếu phương tiện là Xe điện</span>
+                </label>
+                <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:#1e40af;cursor:pointer;" id="lblBatchAdvanceExpiry">
+                  <input type="checkbox" id="batchAdvanceExistingExpiry" checked onchange="renderBatchStagingTable()">
+                  <span>Cộng thêm số tháng vừa thu vào hạn cũ (Cột I DataXe) nếu xe đã có hạn cũ</span>
+                </label>
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" id="btnApplyBatchPeriod" onclick="applyBatchPeriodToStaging()">Áp dụng lại kỳ thu này cho bảng bên dưới</button>
+            </div>
+          </div>
+
+          <!-- Bước 2: Chọn 1 trong 3 nguồn danh sách hàng loạt -->
+          <div style="font-size:12.5px;font-weight:700;color:var(--primary);margin-bottom:8px;">
+            Bước 2. Chọn nguồn nạp danh sách xe cần lập phiếu thu hàng loạt
+          </div>
+          <div class="batch-source-tabs">
+            <button type="button" class="batch-src-btn active" id="btnSrcExcel" onclick="switchBatchSource('EXCEL')">
+              <div class="b-title">1. Theo danh sách dán từ Excel</div>
+              <div class="b-desc">Chỉ cần dán danh sách MSSV từ Excel — Tự động tra cứu mọi thông tin từ DataSinhVien &amp; DataXe</div>
+            </button>
+            <button type="button" class="batch-src-btn" id="btnSrcOverdue" onclick="switchBatchSource('OVERDUE')">
+              <div class="b-title">2. Theo danh sách xe hết hạn</div>
+              <div class="b-desc">Lọc các xe đã hết hạn thu phí — Thu theo Số tháng mặc định ở Bước 1 (Đơn giá &times; Số tháng)</div>
+            </button>
+            <button type="button" class="batch-src-btn" id="btnSrcNew" onclick="switchBatchSource('NEW')">
+              <div class="b-title">3. Theo danh sách xe mới</div>
+              <div class="b-desc">Xe có Ngày đăng ký nhưng chưa thu phí lần đầu — Tính tháng đến Hạn cuối (&lt;16: đủ tháng, &ge;16: 0,5 tháng) &amp; Xuất Excel</div>
+            </button>
+          </div>
+
+          <!-- Panel Nguồn 1: Dán từ Excel (Chỉ cần nhập/dán MSSV) -->
+          <div id="panelBatchExcel" class="batch-panel-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+              <div style="font-size:12.5px;color:#334155;line-height:1.5;">
+                <strong>Chỉ cần dán danh sách <code>MSSV</code> từ Excel (mỗi dòng 1 MSSV):</strong><br>
+                • Hệ thống tự động đối chiếu <code>DataSinhVien</code> &amp; <code>DataXe</code> để điền <strong>Số thẻ xe, Biển số, Họ và tên, Phòng, Bãi xe, Đơn giá</strong> và nhân với <strong>Số tháng mặc định</strong> phía trên.<br>
+                • <em>Mở rộng:</em> Cũng hỗ trợ dán 2 cột <code>MSSV | Số tháng</code>, hoặc dán <code>Số thẻ xe (VD: T401)</code> cho khách xe ngoài không có MSSV.
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-outline btn-sm" onclick="fillSampleExcelPaste()">Dán dữ liệu mẫu thử</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('batchExcelText').value=''">Xóa ô dán</button>
+              </div>
+            </div>
+            <textarea id="batchExcelText" rows="5" class="form-control" style="font-family:monospace;font-size:12.5px;" placeholder="Chỉ cần copy cột MSSV từ Excel và dán vào đây (mỗi dòng 1 MSSV)...&#10;Ví dụ:&#10;49.01.104.001&#10;49.01.601.025&#10;49.01.104.099&#10;50.01.101.088"></textarea>
+            <div style="margin-top:10px;display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-sm" onclick="parseExcelToBatchStaging(false)">Phân tích &amp; Đưa vào bảng xem trước</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="parseExcelToBatchStaging(true)">+ Nối thêm vào bảng hiện tại</button>
+            </div>
+          </div>
+
+          <!-- Panel Nguồn 2: Danh sách xe hết hạn (Thu theo Số tháng mặc định × Đơn giá, không tính từ ngày đến ngày) -->
+          <div id="panelBatchOverdue" class="batch-panel-box hidden">
+            <div style="font-size:12.5px;color:#1e40af;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:8px 12px;margin-bottom:10px;">
+              <strong>Quy tắc thu theo danh sách xe hết hạn:</strong> Chỉ lọc các xe đã có hạn đóng phí trước đó nhưng nay đã quá hạn (các xe mới chưa thu phí lần đầu sẽ thu ở mục <strong>3. Theo danh sách xe mới</strong>). Số tiền thu tính thẳng theo cấu hình Bước 1: <strong>Thành tiền = Đơn giá &times; Số tháng mặc định</strong> (không tính từ ngày này đến ngày kia).
+            </div>
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="batchOverdueKind">Nhóm xe cần nạp thu theo Số tháng &times; Đơn giá</label>
+                <select id="batchOverdueKind" class="form-control">
+                  <option value="PARKING_OVERDUE">Xe đã hết hạn phí gửi xe (Hạn cũ &lt; ngày xét)</option>
+                  <option value="ALL_ACTIVE_GROUP">Thu gộp toàn bộ xe đang gửi theo Phân loại chọn bên cạnh (VD: Sacombank Loại 4)</option>
+                  <option value="CHARGING_OVERDUE">⚡ Xe điện đã hết hạn tiền sạc tháng</option>
+                  <option value="BOTH_OVERDUE">Tất cả xe hết hạn gửi xe &amp; tự gộp sạc nếu hết hạn sạc</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="batchOverdueZone">Lọc theo Bãi / Phân loại xe</label>
+                <select id="batchOverdueZone" class="form-control">
+                  <option value="ALL">-- Tất cả các bãi &amp; xe ngoài --</option>
+                  <option value="XE_NOI_TRU_T">Nội trú - Thẻ chữ T (Bãi trước T001–T399)</option>
+                  <option value="XE_NOI_TRU_S">Nội trú - Thẻ chữ S (Bãi sau S001–S999)</option>
+                  <option value="XE_NGOAI_1">Xe ngoài - Loại 1 (T401–T599)</option>
+                  <option value="XE_NGOAI_2">Xe ngoài - Loại 2 (T401–T599)</option>
+                  <option value="XE_NGOAI_3">Xe ngoài - Loại 3 (T401–T599)</option>
+                  <option value="XE_NGOAI_4">Xe ngoài - Loại 4 - Sacombank (T401–T599)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="batchOverdueAsOf">Mốc ngày xét hết hạn (Hạn cũ nhỏ hơn ngày này)</label>
+                <input type="date" id="batchOverdueAsOf" class="form-control">
+              </div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="quickLoadSacombankBatch()">🏦 Nạp nhanh toàn bộ Xe ngoài Loại 4 - Sacombank (Thanh toán chung)</button>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-ev btn-sm" onclick="exportBatchCollectionExcel()">Xuất Excel danh sách đang lọc (.xls)</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="loadOverdueToBatchStaging()">Lọc &amp; Nạp danh sách xe hết hạn vào bảng</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Panel Nguồn 3: Danh sách xe mới (Chưa thu phí lần đầu -> Tính từ Ngày đăng ký đến Hạn cuối đợt thu) -->
+          <div id="panelBatchNew" class="batch-panel-box hidden">
+            <div style="font-size:12.5px;color:#065f46;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:9px 12px;margin-bottom:10px;line-height:1.5;">
+              <strong>Quy tắc tính tháng Danh sách xe mới (Xe có Ngày đăng ký nhưng chưa thu phí lần đầu — Cột I DataXe đang trống):</strong><br>
+              • Tính theo tháng từ <strong>Ngày đăng ký xe (Cột Q)</strong> đến <strong>Hạn cuối của đợt thu</strong> (không tính lẻ ngày):<br>
+              &nbsp;&nbsp;+ Đăng ký <strong>trước ngày 16</strong> (ngày <code>01</code> đến <code>15</code>): tháng đăng ký tính <strong>đủ 1 tháng</strong> <em>(VD: ĐK <code>10/09/2026</code> hoặc <code>15/09/2026</code> thu đến <code>31/01/2027</code> = <strong>5 tháng</strong>)</em>.<br>
+              &nbsp;&nbsp;+ Đăng ký <strong>sau ngày 16</strong> (từ ngày <code>16</code> đến cuối tháng): tháng đăng ký tính <strong>0,5 tháng</strong> <em>(VD: ĐK <code>17/09/2026</code> thu đến <code>31/01/2027</code> = <strong>4,5 tháng</strong>)</em>.
+            </div>
+            <div class="form-grid" style="align-items:end;">
+              <div class="form-group">
+                <label for="batchNewEndDate">Hạn cuối của đợt thu (VD: 31/01/2027) *</label>
+                <input type="date" id="batchNewEndDate" class="form-control" onchange="onNewBatchEndDateChange()" style="font-weight:700;color:var(--primary);">
+              </div>
+              <div class="form-group">
+                <label>Chọn nhanh mốc hạn cuối đợt thu</label>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-outline btn-sm" onclick="setNewBatchEndDatePreset('2027-01-31')">31/01/2027 (HK1)</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="setNewBatchEndDatePreset('2027-06-30')">30/06/2027 (HK2)</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="setNewBatchEndDatePreset('2027-08-31')">31/08/2027 (Hè)</button>
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="batchNewZone">Lọc theo Bãi / Phân loại xe mới</label>
+                <select id="batchNewZone" class="form-control" onchange="loadUnpaidNewVehiclesFromDataXe()">
+                  <option value="ALL">-- Tất cả xe mới chưa thu phí lần đầu --</option>
+                  <option value="XE_NOI_TRU_T">Nội trú - Thẻ chữ T (T001–T399)</option>
+                  <option value="XE_NOI_TRU_S">Nội trú - Thẻ chữ S (S001–S999)</option>
+                  <option value="XE_NGOAI_1">Xe ngoài - Loại 1 (T401–T599)</option>
+                  <option value="XE_NGOAI_2">Xe ngoài - Loại 2 (T401–T599)</option>
+                  <option value="XE_NGOAI_3">Xe ngoài - Loại 3 (T401–T599)</option>
+                  <option value="XE_NGOAI_4">Xe ngoài - Loại 4 - Sacombank (T401–T599)</option>
+                </select>
+              </div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:6px;">
+              <span style="font-size:12px;color:var(--muted);">* Có thể xuất danh sách Excel thu tiền ra trước để đối soát/thu tiền, hoặc bấm Xác nhận lập phiếu hàng loạt để lưu hạn cuối vào Cột I DataXe.</span>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-outline btn-sm" onclick="loadUnpaidNewVehiclesFromDataXe()">Nạp xe mới chưa thu phí trong DataXe</button>
+                <button type="button" class="btn btn-ev btn-sm" onclick="exportBatchCollectionExcel()">📥 Xuất Excel danh sách thu tiền xe mới (.xls)</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="addBlankNewVehiclesToStaging(1)">+ Thêm 1 xe mới</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="addBlankNewVehiclesToStaging(5)">+ Thêm 5 dòng xe mới</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bước 3: Bảng Xem Trước & Chỉnh Sửa Hàng Loạt -->
+          <div class="batch-summary-bar">
+            <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;">
+              <span>Đã chọn: <strong id="batchStatSelected">0</strong> dòng</span>
+              <span>Tổng số phiếu sẽ tạo: <strong id="batchStatReceipts" style="color:var(--primary);">0</strong> phiếu</span>
+              <span>Xe cấp mới: <strong id="batchStatNewVeh">0</strong> xe</span>
+              <span>Cảnh báo lỗi: <strong id="batchStatErrors" style="color:var(--danger);">0</strong></span>
+              <span>Tổng thành tiền: <strong id="batchStatTotalMoney" style="font-size:15px;color:var(--success);">0 đ</strong></span>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="unselectInvalidBatchRows()" title="Tự động bỏ tích các xe đã đạt hạn tối đa trong học kỳ hoặc có lỗi">Bỏ chọn dòng đã tối đa hạn / lỗi</button>
+              <button type="button" class="btn btn-ev btn-sm" onclick="exportBatchCollectionExcel()">Xuất Excel thu tiền (.xls)</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="autoAssignCardsInStaging()">Cấp lại mã thẻ tự động không trùng</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="clearBatchStaging()">Xóa bảng tạm</button>
+              <button type="button" class="btn btn-success btn-sm" id="btnSubmitBatch" onclick="submitBatchTransactions()">Xác nhận lập phiếu hàng loạt</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="jumpToPendingPaymentsLedger()">Mục Phiếu thu (Thanh toán) &rarr;</button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead id="batchStagingHead">
+                <tr>
+                  <th style="width:32px;"><input type="checkbox" id="chkAllBatch" checked onchange="toggleAllBatchRows(this.checked)"></th>
+                  <th style="width:36px;">#</th>
+                  <th style="min-width:175px;">Dịch vụ / Bãi xe</th>
+                  <th style="min-width:95px;">Số thẻ xe</th>
+                  <th style="min-width:125px;">Biển số xe</th>
+                  <th style="min-width:130px;">MSSV (Tự tra SV &amp; Xe)</th>
+                  <th style="min-width:155px;">Họ và tên *</th>
+                  <th style="min-width:78px;">Phòng</th>
+                  <th style="min-width:125px;">Hạn cũ (Cột I)</th>
+                  <th style="width:86px;">Số tháng</th>
+                  <th style="min-width:105px;">Đơn giá</th>
+                  <th style="min-width:98px;">⚡ Kèm sạc</th>
+                  <th style="min-width:115px;">Thành tiền</th>
+                  <th style="min-width:135px;">Kiểm tra</th>
+                  <th style="width:42px;">Xóa</th>
+                </tr>
+              </thead>
+              <tbody id="batchStagingBody">
+                <tr><td colspan="15" style="text-align:center;color:var(--muted);padding:22px;">Chọn 1 trong 3 nguồn phía trên (1. Dán MSSV từ Excel, 2. Danh sách xe hết hạn, hoặc 3. Danh sách xe mới) để nạp danh sách thu tiền.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 1C: LỊCH SỬ THANH TOÁN & ĐỐI SOÁT NGƯỜI BẤM THANH TOÁN / BANKOPENAPI -->
+      <section id="tabPaymentHistory" class="tab-pane hidden">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <span class="card-title">Lịch Sử Thanh Toán &amp; Gạch Nợ Hóa Đơn (`LichSuThanhToan`)</span>
+              <div style="font-size:12px;color:var(--muted);margin-top:3px;">
+                Theo dõi chi tiết từng hóa đơn đã thanh toán, ngày hạn cũ &rarr; hạn mới, kênh gạch nợ tự động <code>bankopenapi.com</code> và <strong>User người bấm thanh toán</strong>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-ev btn-sm" onclick="runManualBankOpenApiSync()">🔄 Đối soát gạch nợ tự động BankOpenAPI</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="exportPaymentHistoryExcel()">📥 Xuất Excel Lịch sử thanh toán (.xls)</button>
+            </div>
+          </div>
+
+          <div class="zone-bar-grid" id="payHistStatsGrid" style="margin-bottom:12px;"></div>
+
+          <div class="toolbar">
+            <input type="text" id="filterPayHistSearch" class="form-control" style="max-width:270px;" placeholder="Tìm Mã PT, Số thẻ, Biển số, MSSV, Họ tên..." oninput="renderPaymentHistory()">
+            <select id="filterPayHistActor" class="form-control" style="max-width:255px;" onchange="renderPaymentHistory()">
+              <option value="ALL">-- Tất cả User bấm thanh toán &amp; Tự động --</option>
+            </select>
+            <select id="filterPayHistChannel" class="form-control" style="max-width:225px;" onchange="renderPaymentHistory()">
+              <option value="ALL">-- Mọi kênh gạch nợ --</option>
+              <option value="THU_CONG">👤 User bấm thanh toán thủ công</option>
+              <option value="BANKOPENAPI">⚡ Gạch nợ tự động (BankOpenAPI.com)</option>
+            </select>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Mã lịch sử</th>
+                  <th>Thời gian thanh toán</th>
+                  <th>Mã phiếu thu</th>
+                  <th>Sinh viên / Người nộp</th>
+                  <th>Phòng</th>
+                  <th>Dịch vụ &amp; Thẻ xe</th>
+                  <th>Hạn cũ &rarr; Hạn mới</th>
+                  <th>Số tiền</th>
+                  <th>Kênh gạch nợ</th>
+                  <th>User người bấm thanh toán</th>
+                  <th>Mã tham chiếu NH</th>
+                </tr>
+              </thead>
+              <tbody id="payHistTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: SHEET DATA XE (2 BÃI TỰ ĐỘNG + 4 LOẠI XE NGOÀI (GỒM LOẠI 4 SACOMBANK) + XE ĐIỆN SẠC THÁNG) -->
+      <section id="tabVehicles" class="tab-pane hidden">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <span class="card-title">Danh Mục Data Xe (`DataXe` — 1 Cột Số Thẻ Xe Duy Nhất • Bỏ SĐT &amp; Email • Có Xe Khách Tiếng Anh AV/TA)</span>
+              <div style="font-size:12px;color:var(--muted);margin-top:3px;">
+                Ngày đối soát hôm nay: <strong id="uiTodayStr"></strong> • Hạn mức gửi Gmail còn lại: <strong id="uiMailQuota">--</strong> email (tra tự động từ DataSinhVien)
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="runSyncDsXeCuNow()">Đồng bộ DS Xe Cũ</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="openDsXeCuModal()">Đối soát DS Xe Cũ</button>
+              <button type="button" class="btn btn-ev btn-sm" onclick="openBatchFromVehiclesTab()">Thu hàng loạt (Hết hạn / Xe mới)</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btnAddVehicle" onclick="openVehicleModal()">+ Cấp thẻ &amp; Thêm xe mới</button>
+              <button type="button" class="btn btn-warning btn-sm" id="btnSendReminders" onclick="sendSelectedReminders()">Gửi mail nhắc các xe quá hạn đã chọn</button>
+            </div>
+          </div>
+
+          <div class="status-banner" id="dsXeCuSyncBanner" style="background:#fefce8;border-color:#fde68a;">
+            <div style="line-height:1.45;">
+              <strong style="color:#92400e;">Đồng bộ <code>DS Xe Cũ</code> &rarr; <code>DataXe</code> (F&rarr;A Số thẻ, E&rarr;C MSSV, B&rarr;D Họ tên, A&rarr;E Phòng [trống nếu ko có], G&rarr;F Biển số, H&rarr;G Tên xe, M&rarr;Q Ngày ĐK; Cột I &amp; M để Admin điền tay):</strong>
+              <span id="uiOldVehSyncText" style="color:#1e293b;">Mức phí lấy theo đơn giá • Xóa ở DS Xe Cũ vẫn giữ tại DataXe trừ khi Admin Hủy xe.</span>
+            </div>
+            <span class="badge badge-mode" id="uiOldVehSyncBadge">Đồng bộ thường xuyên</span>
+          </div>
+
+          <!-- Thống kê sức chứa từng dải số thẻ -->
+          <div class="zone-bar-grid" id="zoneCapacityGrid"></div>
+
+          <div class="toolbar">
+            <input type="text" id="filterVehSearch" class="form-control" style="max-width:260px;" placeholder="Tìm Số thẻ (T001, S001, T401), Biển số, Họ tên..." oninput="renderVehicles()">
+            <select id="filterVehType" class="form-control" style="max-width:240px;" onchange="renderVehicles()">
+              <option value="ALL">-- Mọi nhóm thẻ &amp; phân loại xe --</option>
+              <option value="XE_NOI_TRU_T">Nội trú - Thẻ chữ T (T001–T399)</option>
+              <option value="XE_NOI_TRU_S">Nội trú - Thẻ chữ S (S001–S999)</option>
+              <option value="XE_NGOAI_1">Xe ngoài - Loại 1 (T401–T599)</option>
+              <option value="XE_NGOAI_2">Xe ngoài - Loại 2 (T401–T599)</option>
+              <option value="XE_NGOAI_3">Xe ngoài - Loại 3 (T401–T599)</option>
+              <option value="XE_NGOAI_4">Xe ngoài - Loại 4 - Sacombank (T401–T599)</option>
+              <option value="XE_KHACH_AV">Xe khách Tiếng Anh - AV (Miễn phí)</option>
+              <option value="XE_KHACH_TA">Xe khách Tiếng Anh - TA (Miễn phí)</option>
+              <option value="ONLY_EV">⚡ Chỉ xe điện có sạc tháng</option>
+            </select>
+            <select id="filterVehPaid" class="form-control" style="max-width:265px;" onchange="renderVehicles()">
+              <option value="ALL">-- Đang gửi (Mọi trạng thái hạn) --</option>
+              <option value="XE_MOI_CHUA_THU">Xe mới (Chưa thu phí lần đầu - Cột I trống)</option>
+              <option value="HET_HAN_DA_THU">Xe đã hết hạn (Đã có hạn cũ nhưng quá hạn)</option>
+              <option value="QUA_HAN_GUI">Gộp tất cả quá hạn &amp; chưa thu lần đầu</option>
+              <option value="CON_HAN_GUI">Còn hạn / Không hết hạn (AV, TA)</option>
+              <option value="QUA_HAN_SAC">⚡ Xe điện quá hạn / chưa đóng tiền sạc</option>
+              <option value="CON_HAN_SAC">⚡ Xe điện còn hạn sạc</option>
+              <option value="DA_HUY">Xe đã hủy (Xem Ngày hủy)</option>
+              <option value="ALL_WITH_CANCELLED">Tất cả (Gồm cả xe đang gửi &amp; đã hủy)</option>
+            </select>
+            <button type="button" class="btn btn-outline btn-sm" onclick="selectAllOverdueVehicles()">Chọn tất cả xe quá hạn</button>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:34px;"><input type="checkbox" id="chkAllVeh" onchange="toggleAllVehCheckboxes(this.checked)"></th>
+                  <th>Số thẻ xe (Mã xe)</th>
+                  <th>Biển số &amp; Tên xe</th>
+                  <th>Nhóm thẻ / Phân loại</th>
+                  <th>Chủ xe / MSSV</th>
+                  <th>Phòng (Cột E)</th>
+                  <th>Ngày ĐK (Cột Q)</th>
+                  <th>Đơn giá (Cột H)</th>
+                  <th>Thu đến ngày (Cột I)</th>
+                  <th>⚡ Sạc xe điện</th>
+                  <th>Trạng thái / Ngày hủy</th>
+                  <th>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="vehTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: SHEET DATA SINH VIÊN -->
+      <section id="tabStudents" class="tab-pane hidden">
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Danh Mục Data Sinh Viên Nội Trú (`DataSinhVien` — Tự Động Cấp Thẻ Xe T / S Dựa Theo Phòng Ở)</span>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-ev btn-sm" onclick="runSyncDataSvNow(false)">Đồng bộ từ DataSV ngay</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="openDataSvModal()">Đối soát sheet DataSV (Mã NV = MSSV)</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btnInstallSyncTrigger" onclick="enableAutoSyncTrigger()">Bật tự động ngầm 10p</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btnAddStudent" onclick="openStudentModal()">+ Thêm sinh viên mới</button>
+            </div>
+          </div>
+
+          <div class="status-banner" id="dataSvSyncBanner" style="background:#f0fdf4;border-color:#bbf7d0;">
+            <div style="line-height:1.45;">
+              <strong style="color:#166534;">Đồng bộ tự động từ HÀNG 4 <code>DataSV</code> &rarr; <code>DataSinhVien</code> (A&rarr;MSSV, B&rarr;Họ tên, E&rarr;C Phòng, C&rarr;D Email, L&rarr;E SĐT, D&rarr;F Khoa, O&rarr;I Ghi chú):</strong>
+              <span id="uiSyncSummaryText" style="color:#1e293b;">Chỉ bổ sung SV mới • Đổi phòng ở DataSV tự cập nhật sang DataSinhVien • Xóa SV ở DataSinhVien không xóa trong DataSV và không tự thêm lại.</span>
+            </div>
+            <span class="badge badge-paid" id="uiSyncMetaBadge">Tự động khi mở &amp; sửa sheet</span>
+          </div>
+          <div class="toolbar">
+            <input type="text" id="filterSvSearch" class="form-control" style="max-width:320px;" placeholder="Tìm theo MSSV, Họ tên, Phòng, Email, Khoa..." oninput="renderStudents()">
+            <select id="filterSvGender" class="form-control" style="max-width:230px;" onchange="renderStudents()">
+              <option value="ALL">-- Mọi nhóm thẻ phòng --</option>
+              <option value="T">Phòng cài thẻ chữ T (T001–T399)</option>
+              <option value="S">Phòng cài thẻ chữ S (S001–S999)</option>
+            </select>
+            <button type="button" class="btn btn-outline btn-sm" onclick="switchTab('tabRooms')">Cài đặt chữ thẻ theo Phòng &rarr;</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>MSSV</th>
+                  <th>Họ và tên</th>
+                  <th>Phòng</th>
+                  <th>Thẻ xe theo Phòng</th>
+                  <th>Khoa</th>
+                  <th>Email</th>
+                  <th>Số điện thoại</th>
+                  <th>Hạn tủ lạnh</th>
+                  <th>Trạng thái</th>
+                  <th>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="svTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB PHÒNG: CÀI ĐẶT CHỮ BẮT ĐẦU THẺ XE (T / S) THEO PHÒNG Ở (VD: A002 CHỮ S, A202 CHỮ T) -->
+      <section id="tabRooms" class="tab-pane hidden">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <span class="card-title">Cấu Hình Chữ Bắt Đầu Thẻ Xe Theo Phòng (`CauHinhPhong`)</span>
+              <div style="font-size:12px;color:var(--muted);margin-top:3px;">
+                Ví dụ: Phòng <strong>A002</strong> cài chữ <strong>S</strong> (cấp thẻ S001–S999) • Phòng <strong>A202</strong> cài chữ <strong>T</strong> (cấp thẻ T001–T399)
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-ev btn-sm" onclick="syncRoomsFromStudents()">Lấy danh sách phòng từ DataSinhVien</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="toggleRoomExcelBox()">Dán cấu hình phòng từ Excel</button>
+            </div>
+          </div>
+
+          <!-- Thống kê cấu hình phòng -->
+          <div class="zone-bar-grid" id="roomStatsGrid"></div>
+
+          <!-- Form thêm / cập nhật phòng & chữ mặc định -->
+          <div class="batch-panel-box">
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="rmPhongInput">Mã Phòng KTX *</label>
+                <input type="text" id="rmPhongInput" class="form-control" placeholder="VD: A002 hoặc A202" style="font-weight:700;">
+              </div>
+              <div class="form-group">
+                <label for="rmKyHieuSelect">Chữ bắt đầu thẻ xe của phòng này *</label>
+                <select id="rmKyHieuSelect" class="form-control">
+                  <option value="T">Chữ T — Bãi trước (T001 – T399)</option>
+                  <option value="S">Chữ S — Bãi sau (S001 – S999)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="rmGhiChuInput">Ghi chú khu vực / tầng</label>
+                <input type="text" id="rmGhiChuInput" class="form-control" placeholder="VD: Tầng trệt khu A / Tầng 2 khu A">
+              </div>
+              <div class="form-group" style="justify-content:flex-end;">
+                <label>&nbsp;</label>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="btn btn-primary" onclick="saveSingleRoomConfig()">Lưu cấu hình phòng</button>
+                  <button type="button" class="btn btn-outline" onclick="clearRoomConfigForm()">Xóa trắng</button>
+                </div>
+              </div>
+            </div>
+
+            <div style="margin-top:8px;padding-top:10px;border-top:1px dashed #cbd5e1;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;">
+                <strong>Chữ mặc định cho phòng mới chưa cài đặt:</strong>
+                <select id="rmDefaultPrefix" class="cell-input" style="width:210px;" onchange="saveDefaultRoomPrefix()">
+                  <option value="T">Mặc định chữ T (T001–T399)</option>
+                  <option value="S">Mặc định chữ S (S001–S999)</option>
+                </select>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-outline btn-sm" onclick="bulkSetSelectedRoomsPrefix('T')">Gán chữ T cho các phòng đã tích chọn</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="bulkSetSelectedRoomsPrefix('S')">Gán chữ S cho các phòng đã tích chọn</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Khung dán nhanh cấu hình phòng từ Excel -->
+          <div id="roomExcelPasteBox" class="batch-panel-box hidden" style="background:#f0fdfa;border-color:#99f6e4;">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px;">
+              <span style="font-size:12.5px;font-weight:700;color:#0f766e;">Dán 2 cột từ Excel: <code>Mã Phòng | Chữ bắt đầu (T hoặc S) | Ghi chú (tùy chọn)</code></span>
+              <button type="button" class="btn btn-outline btn-sm" onclick="fillSampleRoomExcel()">Dán mẫu A002 chữ S, A202 chữ T</button>
+            </div>
+            <textarea id="roomExcelTextarea" rows="4" class="form-control" style="font-family:monospace;font-size:12.5px;" placeholder="A002	S	Tầng trệt dãy A&#10;A202	T	Tầng 2 dãy A"></textarea>
+            <div style="margin-top:8px;display:flex;justify-content:flex-end;gap:8px;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="toggleRoomExcelBox()">Đóng</button>
+              <button type="button" class="btn btn-ev btn-sm" onclick="submitRoomExcelPaste()">Lưu hàng loạt cấu hình phòng</button>
+            </div>
+          </div>
+
+          <div class="toolbar">
+            <input type="text" id="filterRoomSearch" class="form-control" style="max-width:280px;" placeholder="Lọc theo mã phòng, dãy/tầng (VD: A0, A2, B)..." oninput="renderRoomsTab()">
+            <select id="filterRoomLetter" class="form-control" style="max-width:220px;" onchange="renderRoomsTab()">
+              <option value="ALL">-- Mọi chữ thẻ --</option>
+              <option value="T">Phòng cài chữ T (T001–T399)</option>
+              <option value="S">Phòng cài chữ S (S001–S999)</option>
+              <option value="UNCONFIGURED">Phòng có SV nhưng chưa cài đặt</option>
+            </select>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:34px;"><input type="checkbox" id="chkAllRooms" onchange="toggleAllRoomCheckboxes(this.checked)"></th>
+                  <th>Mã Phòng</th>
+                  <th>Chữ bắt đầu thẻ xe</th>
+                  <th>Đổi nhanh 1 chạm</th>
+                  <th>Số SV đang ở</th>
+                  <th>Số xe nội trú</th>
+                  <th>Ghi chú</th>
+                  <th>Cập nhật cuối</th>
+                  <th>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="roomsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: BÁO CÁO DOANH THU -->
+      <section id="tabReport" class="tab-pane hidden">
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Tổng Hợp Doanh Thu Dịch Vụ, 2 Bãi Xe Nội Trú, 3 Loại Xe Ngoài &amp; Sạc Xe Điện</span>
+            <button type="button" class="btn btn-success btn-sm" onclick="exportTransactionsCsv()">Xuất file đối soát CSV</button>
+          </div>
+          <div class="stats-grid" id="reportCards"></div>
+        </div>
+      </section>
+
+      <!-- TAB 5: CẤU HÌNH ĐƠN GIÁ, DẢI SỐ THẺ XE, HỌC KỲ & MẪU MAIL -->
+      <section id="tabSettings" class="tab-pane hidden">
+        <div class="card">
+          <div class="card-header"><span class="card-title">1. Đơn Giá Gửi Xe Nội Trú, 4 Loại Xe Ngoài (Gồm Loại 4 - Sacombank), Sạc Xe Điện &amp; Dịch Vụ Khác</span></div>
+          <div class="form-grid">
+            <div class="form-group"><label for="set_GIA_XE_NOI_TRU">Xe nội trú Thẻ T &amp; Thẻ S (VNĐ/tháng)</label><input type="number" id="set_GIA_XE_NOI_TRU" class="form-control"></div>
+            <div class="form-group"><label for="set_GIA_SAC_DIEN">⚡ Sạc xe điện SV (VNĐ/tháng)</label><input type="number" id="set_GIA_SAC_DIEN" class="form-control"></div>
+            <div class="form-group"><label for="set_GIA_XE_NGOAI_1">Xe ngoài - Loại 1 (VNĐ/tháng)</label><input type="number" id="set_GIA_XE_NGOAI_1" class="form-control"></div>
+            <div class="form-group"><label for="set_GIA_XE_NGOAI_2">Xe ngoài - Loại 2 (VNĐ/tháng)</label><input type="number" id="set_GIA_XE_NGOAI_2" class="form-control"></div>
+            <div class="form-group"><label for="set_GIA_XE_NGOAI_3">Xe ngoài - Loại 3 (VNĐ/tháng)</label><input type="number" id="set_GIA_XE_NGOAI_3" class="form-control"></div>
+            <div class="form-group"><label for="set_GIA_XE_NGOAI_4">Xe ngoài - Loại 4 - Sacombank (VNĐ/tháng)</label><input type="number" id="set_GIA_XE_NGOAI_4" class="form-control"></div>
+            <div class="form-group"><label for="set_GIA_XE_LUOT">Xe lượt (VNĐ/lượt)</label><input type="number" id="set_GIA_XE_LUOT" class="form-control"></div>
+            <div class="form-group"><label for="set_GIA_TU_LANH">Tiền tủ lạnh (VNĐ/tháng)</label><input type="number" id="set_GIA_TU_LANH" class="form-control"></div>
+            <div class="form-group"><label for="set_GIA_HS_MOI">Hồ sơ SV mới (VNĐ/hồ sơ)</label><input type="number" id="set_GIA_HS_MOI" class="form-control"></div>
+            <div class="form-group"><label for="set_GIA_MAY_GIAT">Tiền máy giặt (VNĐ/lượt)</label><input type="number" id="set_GIA_MAY_GIAT" class="form-control"></div>
+          </div>
+
+          <hr style="margin:16px 0;border:none;border-top:1px solid var(--border);">
+          <div class="card-header"><span class="card-title">2. Cấu Hình Dải Số Thẻ Xe Tự Động (2 Bãi Nội Trú &amp; Kho Thẻ Xe Ngoài)</span></div>
+          <div class="form-grid">
+            <div class="form-group"><label for="set_THE_NAM_TIEN_TO">Nhóm thẻ T (Bãi trước) - Ký hiệu</label><input type="text" id="set_THE_NAM_TIEN_TO" class="form-control" placeholder="T"></div>
+            <div class="form-group"><label for="set_THE_NAM_TU">Nhóm thẻ T (Bãi trước) - Từ số</label><input type="number" id="set_THE_NAM_TU" class="form-control" placeholder="1"></div>
+            <div class="form-group"><label for="set_THE_NAM_DEN">Nhóm thẻ T (Bãi trước) - Đến số</label><input type="number" id="set_THE_NAM_DEN" class="form-control" placeholder="399"></div>
+          </div>
+          <div class="form-grid">
+            <div class="form-group"><label for="set_THE_NU_TIEN_TO">Nhóm thẻ S (Bãi sau) - Ký hiệu</label><input type="text" id="set_THE_NU_TIEN_TO" class="form-control" placeholder="S"></div>
+            <div class="form-group"><label for="set_THE_NU_TU">Nhóm thẻ S (Bãi sau) - Từ số</label><input type="number" id="set_THE_NU_TU" class="form-control" placeholder="1"></div>
+            <div class="form-group"><label for="set_THE_NU_DEN">Nhóm thẻ S (Bãi sau) - Đến số</label><input type="number" id="set_THE_NU_DEN" class="form-control" placeholder="999"></div>
+          </div>
+          <div class="form-grid">
+            <div class="form-group"><label for="set_THE_NGOAI_TIEN_TO">Xe ngoài (Loại 1, 2, 3, 4 - Sacombank) - Ký hiệu</label><input type="text" id="set_THE_NGOAI_TIEN_TO" class="form-control" placeholder="T"></div>
+            <div class="form-group"><label for="set_THE_NGOAI_TU">Xe ngoài - Từ số (VD: 401 &rarr; T401)</label><input type="number" id="set_THE_NGOAI_TU" class="form-control" placeholder="401"></div>
+            <div class="form-group"><label for="set_THE_NGOAI_DEN">Xe ngoài - Đến số (VD: 599 &rarr; T599)</label><input type="number" id="set_THE_NGOAI_DEN" class="form-control" placeholder="599"></div>
+          </div>
+          <div class="form-grid">
+            <div class="form-group"><label for="set_THE_AV_TIEN_TO">Xe khách Tiếng Anh AV - Ký hiệu (Miễn phí)</label><input type="text" id="set_THE_AV_TIEN_TO" class="form-control" placeholder="AV"></div>
+            <div class="form-group"><label for="set_THE_AV_TU">Xe khách AV - Từ số</label><input type="number" id="set_THE_AV_TU" class="form-control" placeholder="1"></div>
+            <div class="form-group"><label for="set_THE_AV_DEN">Xe khách AV - Đến số</label><input type="number" id="set_THE_AV_DEN" class="form-control" placeholder="999"></div>
+          </div>
+          <div class="form-grid">
+            <div class="form-group"><label for="set_THE_TA_TIEN_TO">Xe khách Tiếng Anh TA - Ký hiệu (Miễn phí)</label><input type="text" id="set_THE_TA_TIEN_TO" class="form-control" placeholder="TA"></div>
+            <div class="form-group"><label for="set_THE_TA_TU">Xe khách TA - Từ số</label><input type="number" id="set_THE_TA_TU" class="form-control" placeholder="1"></div>
+            <div class="form-group"><label for="set_THE_TA_DEN">Xe khách TA - Đến số</label><input type="number" id="set_THE_TA_DEN" class="form-control" placeholder="999"></div>
+          </div>
+
+          <hr style="margin:16px 0;border:none;border-top:1px solid var(--border);">
+          <div class="card-header"><span class="card-title">3. Khung Thời Gian Thu Theo Học Kỳ (Định dạng dd/MM/yyyy)</span></div>
+          <div class="form-grid">
+            <div class="form-group"><label for="set_HK1_TEN">Tên Học kỳ 1</label><input type="text" id="set_HK1_TEN" class="form-control"></div>
+            <div class="form-group"><label for="set_HK1_TU_NGAY">HK1 - Từ ngày</label><input type="text" id="set_HK1_TU_NGAY" class="form-control" placeholder="01/09/2026"></div>
+            <div class="form-group"><label for="set_HK1_DEN_NGAY">HK1 - Đến ngày</label><input type="text" id="set_HK1_DEN_NGAY" class="form-control" placeholder="31/01/2027"></div>
+            <div class="form-group"><label for="set_HK1_SO_THANG">HK1 - Số tháng tính phí</label><input type="number" id="set_HK1_SO_THANG" class="form-control"></div>
+          </div>
+          <div class="form-grid">
+            <div class="form-group"><label for="set_HK2_TEN">Tên Học kỳ 2</label><input type="text" id="set_HK2_TEN" class="form-control"></div>
+            <div class="form-group"><label for="set_HK2_TU_NGAY">HK2 - Từ ngày</label><input type="text" id="set_HK2_TU_NGAY" class="form-control" placeholder="01/02/2027"></div>
+            <div class="form-group"><label for="set_HK2_DEN_NGAY">HK2 - Đến ngày</label><input type="text" id="set_HK2_DEN_NGAY" class="form-control" placeholder="30/06/2027"></div>
+            <div class="form-group"><label for="set_HK2_SO_THANG">HK2 - Số tháng tính phí</label><input type="number" id="set_HK2_SO_THANG" class="form-control"></div>
+          </div>
+          <div class="form-grid">
+            <div class="form-group"><label for="set_HKHE_TEN">Tên Học kỳ Hè</label><input type="text" id="set_HKHE_TEN" class="form-control"></div>
+            <div class="form-group"><label for="set_HKHE_TU_NGAY">HK Hè - Từ ngày</label><input type="text" id="set_HKHE_TU_NGAY" class="form-control" placeholder="01/07/2027"></div>
+            <div class="form-group"><label for="set_HKHE_DEN_NGAY">HK Hè - Đến ngày</label><input type="text" id="set_HKHE_DEN_NGAY" class="form-control" placeholder="31/08/2027"></div>
+            <div class="form-group"><label for="set_HKHE_SO_THANG">HK Hè - Số tháng tính phí</label><input type="number" id="set_HKHE_SO_THANG" class="form-control"></div>
+          </div>
+
+          <hr style="margin:16px 0;border:none;border-top:1px solid var(--border);">
+          <div class="card-header"><span class="card-title">4. Mẫu Email Đề Nghị Thanh Toán Hóa Đơn &amp; Đường Link Bấm Thanh Toán (Gửi Khi Admin Bấm)</span></div>
+          <div class="form-grid">
+            <div class="form-group" style="grid-column: span 2;">
+              <label for="set_LINK_THANH_TOAN">Đường link bấm thanh toán trong Email (Hỗ trợ gắn tự động ?pay=Mã_Phiếu để mở thẳng mã VietQR)</label>
+              <div style="display:flex;gap:8px;">
+                <input type="text" id="set_LINK_THANH_TOAN" class="form-control" placeholder="https://script.google.com/macros/s/.../exec hoặc https://dichvu.ktxhcmue.com">
+                <button type="button" class="btn btn-outline btn-sm" onclick="fillCurrentWebAppPaymentLink()" style="white-space:nowrap;">Lấy link Web App hiện tại</button>
+              </div>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="set_TIEU_DE_MAIL_THANH_TOAN">Tiêu đề Email đề nghị thanh toán</label>
+            <input type="text" id="set_TIEU_DE_MAIL_THANH_TOAN" class="form-control">
+          </div>
+          <div class="form-group">
+            <label for="set_NOI_DUNG_MAIL_THANH_TOAN">Nội dung Email đề nghị thanh toán (Biến: {{MA_PHIEU}}, {{HO_TEN}}, {{MSSV}}, {{PHONG}}, {{DICH_VU}}, {{SO_THE_XE}}, {{BIEN_SO}}, {{KY_MO_TA}}, {{HAN_MOI}}, {{SO_TIEN}}, {{LINK_THANH_TOAN}})</label>
+            <textarea id="set_NOI_DUNG_MAIL_THANH_TOAN" rows="5" class="form-control"></textarea>
+          </div>
+
+          <hr style="margin:16px 0;border:none;border-top:1px solid var(--border);">
+          <div class="card-header"><span class="card-title">5. Cài Đặt User Người Bấm Thanh Toán</span></div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="set_QUYEN_BAM_THANH_TOAN">Các nhóm vai trò được phép bấm nút "Thanh toán"</label>
+              <select id="set_QUYEN_BAM_THANH_TOAN" class="form-control">
+                <option value="admin,ke_toan,nguoi_thanh_toan">Admin, Kế toán &amp; User Người bấm thanh toán (Khuyên dùng)</option>
+                <option value="admin,nguoi_thanh_toan">Chỉ Admin &amp; User Người bấm thanh toán</option>
+                <option value="admin,ke_toan,nguoi_thanh_toan,chuyen_vien">Admin, Kế toán, Người bấm TT &amp; Chuyên viên</option>
+                <option value="admin,ke_toan,nguoi_thanh_toan,chuyen_vien,nhan_vien">Tất cả tài khoản nhân sự</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="set_DS_USER_BAM_THANH_TOAN">Hoặc chỉ định thêm Email User được bấm Thanh toán (cách nhau dấu phẩy)</label>
+              <input type="text" id="set_DS_USER_BAM_THANH_TOAN" class="form-control" placeholder="VD: thungan1@ktxhcmue.com, ketoan2@ktxhcmue.com">
+            </div>
+          </div>
+
+          <hr style="margin:16px 0;border:none;border-top:1px solid var(--border);">
+          <div class="card-header">
+            <div>
+              <span class="card-title">6. Tích Hợp BankOpenAPI.com — Gạch Nợ Tự Động &amp; Tài Khoản Ngân Hàng VietQR</span>
+              <div style="font-size:12px;color:var(--muted);margin-top:3px;">
+                Tự động tạo mã chuyển khoản VietQR (<code>TT...</code>) và gạch nợ nâng hạn ngay khi sinh viên/khách chuyển khoản vào tài khoản ngân hàng KTX (API Key bảo mật tại máy chủ)
+              </div>
+            </div>
+            <button type="button" class="btn btn-ev btn-sm" onclick="testBankOpenApiConnectionUi()">🔌 Kiểm tra kết nối BankOpenAPI</button>
+          </div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="set_BANKOPENAPI_ENABLED">Chế độ Gạch nợ tự động BankOpenAPI.com</label>
+              <select id="set_BANKOPENAPI_ENABLED" class="form-control">
+                <option value="KHONG">Tạm tắt (Dùng VietQR trực tiếp theo STK bên dưới)</option>
+                <option value="CO">Bật BankOpenAPI.com (Tự động tạo mã TT &amp; Gạch nợ tự động)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="set_BANKOPENAPI_BASE_URL">BankOpenAPI Base URL</label>
+              <input type="text" id="set_BANKOPENAPI_BASE_URL" class="form-control" placeholder="https://app.bankopenapi.com/api/v1">
+            </div>
+            <div class="form-group">
+              <label for="boaApiKeyInput">API Key BankOpenAPI (<code>boa_live_...</code> hoặc <code>boa_test_...</code>) — <span id="boaKeyStatusBadge" style="color:var(--success);">Chưa lưu khóa</span></label>
+              <input type="password" id="boaApiKeyInput" class="form-control" placeholder="Dán API Key mới để cập nhật (để trống nếu giữ nguyên)">
+            </div>
+            <div class="form-group">
+              <label for="set_BANKOPENAPI_BANK_ACCOUNT_ID">ID Tài khoản NH trên BankOpenAPI (<code>ba_...</code>, để trống = lấy TK mặc định)</label>
+              <input type="text" id="set_BANKOPENAPI_BANK_ACCOUNT_ID" list="dlBoaBankAccounts" class="form-control" placeholder="VD: ba_... (Bấm Kiểm tra kết nối để tải DS)">
+              <datalist id="dlBoaBankAccounts"></datalist>
+            </div>
+            <div class="form-group">
+              <label for="boaWebhookSecretInput">Webhook Signing Secret (<code>whsec_...</code> tùy chọn)</label>
+              <input type="password" id="boaWebhookSecretInput" class="form-control" placeholder="whsec_... (Để trống nếu giữ nguyên)">
+            </div>
+            <div class="form-group">
+              <label for="uiBoaWebhookUrl">Webhook Endpoint URL (Copy dán vào mục Webhook trên app.bankopenapi.com)</label>
+              <div style="display:flex;gap:6px;">
+                <input type="text" id="uiBoaWebhookUrl" class="form-control" readonly style="background:#f8fafc;font-size:12px;">
+                <button type="button" class="btn btn-outline btn-sm" onclick="copyTextValue(document.getElementById('uiBoaWebhookUrl').value, 'Webhook URL')">Copy</button>
+              </div>
+            </div>
+          </div>
+
+          <div style="font-size:12.5px;font-weight:700;color:var(--primary);margin:8px 0;">Tài khoản ngân hàng KTX nhận tiền VietQR (Dùng khi chưa bật BankOpenAPI hoặc làm dự phòng):</div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="set_NGAN_HANG_BIN">Ngân hàng nhận tiền (Mã BIN NAPAS)</label>
+              <select id="set_NGAN_HANG_BIN" class="form-control" onchange="onSelectBankBinChange()">
+                <option value="970403" data-name="Sacombank">Sacombank (970403)</option>
+                <option value="970436" data-name="Vietcombank">Vietcombank (970436)</option>
+                <option value="970415" data-name="VietinBank">VietinBank (970415)</option>
+                <option value="970418" data-name="BIDV">BIDV (970418)</option>
+                <option value="970405" data-name="Agribank">Agribank (970405)</option>
+                <option value="970422" data-name="MB Bank">MB Bank (970422)</option>
+                <option value="970416" data-name="ACB">ACB (970416)</option>
+                <option value="970407" data-name="Techcombank">Techcombank (970407)</option>
+                <option value="970432" data-name="VPBank">VPBank (970432)</option>
+                <option value="970423" data-name="TPBank">TPBank (970423)</option>
+                <option value="970448" data-name="OCB">OCB (970448)</option>
+                <option value="970437" data-name="HDBank">HDBank (970437)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="set_NGAN_HANG_TEN">Tên hiển thị Ngân hàng</label>
+              <input type="text" id="set_NGAN_HANG_TEN" class="form-control" placeholder="Sacombank">
+            </div>
+            <div class="form-group">
+              <label for="set_NGAN_HANG_STK">Số tài khoản nhận tiền *</label>
+              <input type="text" id="set_NGAN_HANG_STK" class="form-control" placeholder="060123456789">
+            </div>
+            <div class="form-group">
+              <label for="set_NGAN_HANG_CHU_TK">Tên chủ tài khoản (Không dấu)</label>
+              <input type="text" id="set_NGAN_HANG_CHU_TK" class="form-control" placeholder="KY TUC XA DH SU PHAM TPHCM">
+            </div>
+          </div>
+
+          <hr style="margin:16px 0;border:none;border-top:1px solid var(--border);">
+          <div class="card-header"><span class="card-title">7. Mẫu Email Nhắc Gia Hạn Tiền Gửi Xe &amp; Sạc Xe Điện Quá Hạn</span></div>
+          <div class="form-group">
+            <label for="set_TIEU_DE_MAIL_XE">Tiêu đề Email nhắc quá hạn</label>
+            <input type="text" id="set_TIEU_DE_MAIL_XE" class="form-control">
+          </div>
+          <div class="form-group">
+            <label for="set_NOI_DUNG_MAIL_XE">Nội dung Email nhắc quá hạn (Biến: {{SO_THE_XE}}, {{BIEN_SO}}, {{HO_TEN}}, {{MSSV}}, {{PHONG}}, {{LOAI_XE}}, {{HANG_MUC_NHAC}}, {{THU_DEN_NGAY}}, {{SO_TIEN}})</label>
+            <textarea id="set_NOI_DUNG_MAIL_XE" rows="5" class="form-control"></textarea>
+          </div>
+          <button type="button" class="btn btn-primary" onclick="saveAppSettings()">Lưu toàn bộ cấu hình</button>
+        </div>
+      </section>
+
+      <!-- TAB 6: PHÂN QUYỀN TÀI KHOẢN (CÓ VAI TRÒ USER NGƯỜI BẤM THANH TOÁN) -->
+      <section id="tabUsers" class="tab-pane hidden">
+        <div class="card">
+          <div class="card-header"><span class="card-title">Quản Lý Tài Khoản &amp; Cài Đặt User Người Bấm Thanh Toán</span></div>
+          <div class="form-grid">
+            <div class="form-group"><label for="usrEmail">Email *</label><input type="email" id="usrEmail" class="form-control"></div>
+            <div class="form-group"><label for="usrHoTen">Họ và tên *</label><input type="text" id="usrHoTen" class="form-control"></div>
+            <div class="form-group">
+              <label for="usrVaiTro">Vai trò *</label>
+              <select id="usrVaiTro" class="form-control">
+                <option value="admin">Admin (Toàn quyền + Gửi mail đề nghị TT)</option>
+                <option value="nguoi_thanh_toan">💳 Người bấm thanh toán (Thu ngân xác nhận TT)</option>
+                <option value="ke_toan">Kế toán (Lập phiếu + Bấm thanh toán + Báo cáo)</option>
+                <option value="chuyen_vien">Chuyên viên (Quản lý SV/Xe + Lập phiếu)</option>
+                <option value="nhan_vien">Nhân viên (Lập phiếu chờ thanh toán)</option>
+              </select>
+            </div>
+            <div class="form-group"><label for="usrMatKhau">Mật khẩu</label><input type="text" id="usrMatKhau" class="form-control" placeholder="Để trống nếu giữ nguyên"></div>
+            <div class="form-group">
+              <label for="usrTrangThai">Trạng thái</label>
+              <select id="usrTrangThai" class="form-control">
+                <option value="HOAT_DONG">Hoạt động</option>
+                <option value="KHOA">Tạm khóa</option>
+              </select>
+            </div>
+          </div>
+          <div style="margin-bottom:14px;display:flex;justify-content:flex-end;gap:8px;">
+            <button type="button" class="btn btn-outline" onclick="clearUserForm()">Xóa trắng</button>
+            <button type="button" class="btn btn-primary" onclick="saveUserAccount()">Lưu tài khoản</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Email</th><th>Họ tên</th><th>Vai trò</th><th>Trạng thái</th><th>Ngày tạo</th><th>Thao tác</th></tr>
+              </thead>
+              <tbody id="usersTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL LỊCH SỬ CHI TIẾT -->
+  <div id="historyModal" class="modal-backdrop">
+    <div class="modal" style="max-width:820px;">
+      <div class="card-header">
+        <span class="card-title" id="histModalTitle">Lịch sử đóng phí</span>
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('historyModal')">Đóng</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Mã PT</th>
+              <th>Ngày thu</th>
+              <th>Dịch vụ</th>
+              <th>Số thẻ &amp; Biển số</th>
+              <th>Kỳ / Chế độ</th>
+              <th>Từ ngày</th>
+              <th>Thu đến ngày</th>
+              <th>Thành tiền</th>
+              <th>Người thu</th>
+            </tr>
+          </thead>
+          <tbody id="histModalBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL THÊM / SỬA DATA XE (1 CỘT SỐ THẺ XE DUY NHẤT, BỎ SĐT & EMAIL, HỖ TRỢ AV & TA) -->
+  <div id="vehicleModal" class="modal-backdrop">
+    <div class="modal">
+      <h3 id="vehModalTitle" style="color:var(--primary);margin-bottom:12px;">Cấp thẻ &amp; Cập nhật DataXe</h3>
+      <input type="hidden" id="vehOrigSoTheXe">
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="vehMssv">MSSV (Gõ để tự điền Phòng &amp; Tự chọn chữ thẻ T/S)</label>
+          <input type="text" id="vehMssv" list="dlStudents" class="form-control" placeholder="VD: 49.01.601.025" oninput="fillVehicleModalFromStudent()">
+        </div>
+        <div class="form-group">
+          <label for="vehPhanLoai">Nhóm thẻ / Phân loại xe *</label>
+          <select id="vehPhanLoai" class="form-control" onchange="onVehTypeModalChange()">
+            <option value="XE_NOI_TRU_T">Xe nội trú - Chữ T (Bãi trước: T001–T399)</option>
+            <option value="XE_NOI_TRU_S">Xe nội trú - Chữ S (Bãi sau: S001–S999)</option>
+            <option value="XE_NGOAI_1">Xe ngoài - Loại 1 (T401–T599)</option>
+            <option value="XE_NGOAI_2">Xe ngoài - Loại 2 (T401–T599)</option>
+            <option value="XE_NGOAI_3">Xe ngoài - Loại 3 (T401–T599)</option>
+            <option value="XE_NGOAI_4">Xe ngoài - Loại 4 - Sacombank (T401–T599)</option>
+            <option value="XE_KHACH_AV">Xe khách học Tiếng Anh - Mã AV (0đ • Không hết hạn)</option>
+            <option value="XE_KHACH_TA">Xe khách học Tiếng Anh - Mã TA (0đ • Không hết hạn)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="vehSoTheXe" id="lblVehModalCard">Số thẻ xe (Mã xe duy nhất) *</label>
+          <div style="display:flex;gap:6px;">
+            <input type="text" id="vehSoTheXe" class="form-control" placeholder="T001 / S001 / AV001 / TA001" style="font-weight:700;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="suggestNextCardInModal()" title="Lấy số thẻ trống tiếp theo trong dải">Cấp mã</button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="vehBienSo">Biển số xe *</label>
+          <input type="text" id="vehBienSo" class="form-control" placeholder="59-X3 123.45">
+        </div>
+        <div class="form-group">
+          <label for="vehHoTen">Họ và tên chủ xe *</label>
+          <input type="text" id="vehHoTen" class="form-control">
+        </div>
+        <div class="form-group">
+          <label for="vehPhong">Phòng / Lớp (Tự đổi chữ T / S nếu xe nội trú)</label>
+          <input type="text" id="vehPhong" list="dlRooms" class="form-control" placeholder="VD: A002, A202, Lớp AV..." oninput="onVehModalPhongInput()">
+        </div>
+        <div class="form-group">
+          <label for="vehTenXe">Tên xe / Màu</label>
+          <input type="text" id="vehTenXe" class="form-control" placeholder="VD: VinFast Feliz S / Honda Vision">
+        </div>
+        <div class="form-group">
+          <label for="vehMucPhi" id="lblVehMucPhi">Đơn giá gửi xe / tháng (VNĐ)</label>
+          <input type="number" id="vehMucPhi" class="form-control">
+        </div>
+        <div class="form-group">
+          <label for="vehNgayDangKy">Ngày đăng ký (Cột Q)</label>
+          <input type="date" id="vehNgayDangKy" class="form-control">
+        </div>
+        <div class="form-group">
+          <label for="vehThuDenNgay" id="lblVehThuDen">Thu đến ngày (Cột I - Admin điền tay)</label>
+          <input type="date" id="vehThuDenNgay" class="form-control">
+        </div>
+        <div class="form-group">
+          <label for="vehGhiChu">Ghi chú (Cột M - Admin điền tay)</label>
+          <input type="text" id="vehGhiChu" class="form-control" placeholder="Admin điền tay (nếu có)">
+        </div>
+      </div>
+
+      <!-- Cấu hình Xe điện có sạc điện theo tháng -->
+      <div class="ev-addon-box" style="margin-top:6px;">
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:#0f766e;cursor:pointer;">
+          <input type="checkbox" id="vehLaXeDien" onchange="toggleVehModalEvFields()">
+          <span>⚡ Là xe điện sinh viên (Có đăng ký thu tiền sạc điện theo tháng)</span>
+        </label>
+        <div id="vehEvFieldsWrap" class="form-grid hidden" style="margin-top:10px;">
+          <div class="form-group">
+            <label for="vehMucPhiSac">Mức phí sạc điện / tháng (VNĐ)</label>
+            <input type="number" id="vehMucPhiSac" class="form-control" value="100000">
+          </div>
+          <div class="form-group">
+            <label for="vehSacDenNgay">Hạn sạc điện (Đã thu sạc đến ngày)</label>
+            <input type="date" id="vehSacDenNgay" class="form-control">
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+        <button type="button" class="btn btn-outline" onclick="closeModal('vehicleModal')">Hủy</button>
+        <button type="button" class="btn btn-primary" onclick="submitVehicleModal()">Lưu vào DataXe</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL THÊM / SỬA DATA SINH VIÊN -->
+  <div id="studentModal" class="modal-backdrop">
+    <div class="modal">
+      <h3 style="color:var(--primary);margin-bottom:12px;">Cập nhật DataSinhVien</h3>
+      <div class="form-grid">
+        <div class="form-group"><label for="svMssv">Mã số sinh viên (MSSV) *</label><input type="text" id="svMssv" class="form-control"></div>
+        <div class="form-group"><label for="svHoTen">Họ và tên *</label><input type="text" id="svHoTen" class="form-control"></div>
+        <div class="form-group">
+          <label for="svGioiTinh">Giới tính</label>
+          <select id="svGioiTinh" class="form-control">
+            <option value="NAM">Nam</option>
+            <option value="NU">Nữ</option>
+          </select>
+        </div>
+        <div class="form-group"><label for="svPhong">Phòng KTX *</label><input type="text" id="svPhong" class="form-control"></div>
+        <div class="form-group"><label for="svKhoa">Khoa / Ngành</label><input type="text" id="svKhoa" class="form-control"></div>
+        <div class="form-group"><label for="svEmail">Email sinh viên</label><input type="email" id="svEmail" class="form-control"></div>
+        <div class="form-group"><label for="svSdt">Số điện thoại</label><input type="text" id="svSdt" class="form-control"></div>
+        <div class="form-group"><label for="svHanTuLanh">Hạn tủ lạnh (Thu đến ngày)</label><input type="date" id="svHanTuLanh" class="form-control"></div>
+        <div class="form-group">
+          <label for="svTrangThaiO">Trạng thái lưu trú</label>
+          <select id="svTrangThaiO" class="form-control">
+            <option value="DANG_O">Đang ở nội trú</option>
+            <option value="DA_RUT">Đã trả phòng</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group"><label for="svGhiChu">Ghi chú</label><input type="text" id="svGhiChu" class="form-control"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+        <button type="button" class="btn btn-outline" onclick="closeModal('studentModal')">Hủy</button>
+        <button type="button" class="btn btn-primary" onclick="submitStudentModal()">Lưu vào DataSinhVien</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL ĐỐI SOÁT SHEET NGUỒN DataSV (CỘT A MÃ NV = MSSV) -->
+  <div id="dataSvModal" class="modal-backdrop">
+    <div class="modal" style="max-width:880px;">
+      <div class="card-header">
+        <div>
+          <span class="card-title">Đối Soát Sheet Nguồn `DataSV` (Cột A: Mã NV = MSSV) &rarr; `DataSinhVien`</span>
+          <div style="font-size:12px;color:var(--muted);margin-top:3px;">
+            Sheet <code>DataSV</code> luôn được bảo toàn nguyên vẹn (chỉ đọc). Đổi số phòng ở <code>DataSV</code> sẽ cập nhật sang <code>DataSinhVien</code> nhưng không thêm lại SV đã xóa.
+          </div>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('dataSvModal')">Đóng</button>
+      </div>
+
+      <!-- Khung mô phỏng thử nghiệm trên bản xem trước (ẩn khi chạy thật trên Google Apps Script) -->
+      <div id="demoDataSvSimBox" class="batch-panel-box hidden" style="background:#f0fdfa;border-color:#99f6e4;">
+        <div style="font-size:12.5px;font-weight:700;color:#0f766e;margin-bottom:8px;">
+          Mô phỏng thay đổi trên sheet `DataSV` (Chế độ xem trước) — Thử nghiệm ngay quy tắc đồng bộ:
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <input type="text" id="simSvMaNv" class="cell-input" style="max-width:135px;" placeholder="Mã NV (=MSSV)">
+          <input type="text" id="simSvHoTen" class="cell-input" style="max-width:165px;" placeholder="Họ tên SV mới">
+          <input type="text" id="simSvPhong" class="cell-input" style="max-width:100px;" placeholder="Số phòng">
+          <select id="simSvGt" class="cell-input" style="max-width:95px;">
+            <option value="NAM">Nam</option>
+            <option value="NU">Nữ</option>
+          </select>
+          <button type="button" class="btn btn-ev btn-sm" onclick="demoUpsertInDataSV()">Ghi vào DataSV &amp; Tự đồng bộ</button>
+        </div>
+        <div style="font-size:11.5px;color:#0f766e;margin-top:6px;">
+          Gợi ý test: (1) Xóa 1 SV ở bảng <code>DataSinhVien</code> &rarr; SV vẫn còn nguyên ở bảng <code>DataSV</code> dưới đây và không bị thêm lại. (2) Nhập Mã NV của SV đang ở để đổi Số phòng &rarr; Phòng bên <code>DataSinhVien</code> tự cập nhật theo!
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+        <span style="font-size:12.5px;color:var(--muted);" id="dataSvModalCountLabel"></span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-ev btn-sm" onclick="runSyncDataSvNow(false, false)">Chạy đồng bộ chuẩn ngay</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="runSyncDataSvNow(false, true)" title="Cập nhật lại Email (C), Khoa (D), Phòng (E), SĐT (L), Ghi chú (O) từ hàng 4 DataSV cho các SV đang có mà không thêm lại SV đã xóa">Chuẩn hóa lại cột từ hàng 4 DataSV</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btnRestoreDeletedSv" onclick="confirmRestoreDeletedFromDataSV()">Khôi phục cả SV đã xóa (Admin)</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Hàng DataSV</th>
+              <th>Cột A (Mã NV &rarr; A:MSSV)</th>
+              <th>Cột B (Họ tên)</th>
+              <th>Cột E (&rarr; C:Phòng)</th>
+              <th>Cột C (&rarr; D:Email)</th>
+              <th>Cột L (&rarr; E:SĐT)</th>
+              <th>Cột D (&rarr; F:Khoa)</th>
+              <th>Cột O (&rarr; I:Ghi chú)</th>
+              <th>Trạng thái đồng bộ</th>
+            </tr>
+          </thead>
+          <tbody id="dataSvModalBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL LỆNH HỦY XE DÀNH CHO ADMIN (BẮT BUỘC NOTE LẠI NGÀY HỦY) -->
+  <div id="cancelVehicleModal" class="modal-backdrop">
+    <div class="modal" style="max-width:480px;">
+      <h3 style="color:var(--danger);margin-bottom:8px;">Lệnh Hủy Xe (Dành cho Admin)</h3>
+      <p style="font-size:13px;color:var(--muted);margin-bottom:12px;" id="cancelVehInfoText"></p>
+      <input type="hidden" id="cancelSoTheXe">
+      <input type="hidden" id="cancelBienSoXe">
+      <div class="form-group">
+        <label for="cancelNgayHuy">Ngày hủy xe (Lưu vào DataXe) *</label>
+        <input type="date" id="cancelNgayHuy" class="form-control">
+      </div>
+      <div class="form-group">
+        <label for="cancelLyDo">Ghi chú / Lý do hủy xe *</label>
+        <input type="text" id="cancelLyDo" class="form-control" placeholder="VD: SV trả phòng rút xe / Hết khóa học Tiếng Anh...">
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+        <button type="button" class="btn btn-outline" onclick="closeModal('cancelVehicleModal')">Đóng</button>
+        <button type="button" class="btn btn-danger" onclick="submitCancelVehicle()">Xác nhận Hủy xe &amp; Lưu ngày hủy</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL ĐỐI SOÁT SHEET NGUỒN "DS Xe Cũ" -> "DataXe" -->
+  <div id="dsXeCuModal" class="modal-backdrop">
+    <div class="modal" style="max-width:860px;">
+      <div class="card-header">
+        <div>
+          <span class="card-title">Đối Soát Đồng Bộ Thường Xuyên `DS Xe Cũ` &rarr; `DataXe`</span>
+          <div style="font-size:12px;color:var(--muted);margin-top:3px;">
+            Khi dòng xe trong <code>DS Xe Cũ</code> bị xóa thì vẫn giữ nguyên ở <code>DataXe</code>, trừ khi Admin thực hiện lệnh <strong>Hủy xe</strong> (ghi nhận Ngày hủy).
+          </div>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('dsXeCuModal')">Đóng</button>
+      </div>
+
+      <!-- Khung mô phỏng thử nghiệm DS Xe Cũ trên bản xem trước -->
+      <div id="demoDsXeCuSimBox" class="batch-panel-box hidden" style="background:#fefce8;border-color:#fde68a;">
+        <div style="font-size:12.5px;font-weight:700;color:#92400e;margin-bottom:8px;">
+          Mô phỏng sheet `DS Xe Cũ` (Chế độ xem trước) — Thử thêm xe hoặc xóa xe khỏi DS Xe Cũ:
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <input type="text" id="simOldCard" class="cell-input" style="max-width:105px;" placeholder="Thẻ (AV003)">
+          <input type="text" id="simOldPlate" class="cell-input" style="max-width:130px;" placeholder="Biển số *">
+          <input type="text" id="simOldName" class="cell-input" style="max-width:160px;" placeholder="Họ tên chủ xe">
+          <input type="text" id="simOldRoom" class="cell-input" style="max-width:110px;" placeholder="Phòng / Lớp">
+          <button type="button" class="btn btn-warning btn-sm" onclick="demoAddDsXeCuRow()">+ Thêm vào DS Xe Cũ &amp; Đồng bộ</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="demoClearDsXeCu()">Thử xóa sạch DS Xe Cũ (DataXe vẫn giữ!)</button>
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+        <span style="font-size:12.5px;color:var(--muted);" id="dsXeCuCountLabel"></span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-ev btn-sm" onclick="runSyncDsXeCuNow(false)">Đồng bộ DS Xe Cũ sang DataXe ngay</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="runSyncDsXeCuNow(true)" title="Cập nhật lại đúng các cột A->E, B->D, E->C, F->A, G->F, H->G, M->Q và dọn dòng bị lệch cột trước đó (giữ nguyên Cột I & Cột M do Admin điền tay)">Đồng bộ &amp; Chuẩn hóa lại cột từ DS Xe Cũ</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Cột F (&rarr; A:Số thẻ)</th>
+              <th>Cột G (&rarr; F:Biển số)</th>
+              <th>Cột H (&rarr; G:Tên xe)</th>
+              <th>Cột B (&rarr; D:Họ tên)</th>
+              <th>Cột E (&rarr; C:MSSV)</th>
+              <th>Cột A (&rarr; E:Phòng)</th>
+              <th>Cột M (&rarr; Q:Ngày ĐK)</th>
+              <th>Đơn giá (&rarr; H)</th>
+              <th>Trạng thái tại DataXe</th>
+            </tr>
+          </thead>
+          <tbody id="dsXeCuModalBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL HIỂN THỊ MÃ VIETQR HÓA ĐƠN & KIỂM TRA GẠCH NỢ TỰ ĐỘNG BANKOPENAPI -->
+  <div id="invoiceQrModal" class="modal-backdrop">
+    <div class="modal" style="max-width:480px;">
+      <div class="card-header">
+        <span class="card-title" id="qrModalTitle">Mã VietQR Thanh Toán Hóa Đơn</span>
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeInvoiceQrModal()">Đóng</button>
+      </div>
+      <div id="qrModalBody"></div>
+    </div>
+  </div>
+
+  <!-- MODAL CẤU HÌNH KẾT NỐI BACKEND GOOGLE APPS SCRIPT (DÀNH CHO GITHUB PAGES / CLOUDFLARE PAGES) -->
+  <div id="apiConfigModal" class="modal-backdrop">
+    <div class="modal" style="max-width:560px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 style="color:var(--primary);font-size:16px;">⚙️ Kết nối Google Apps Script Backend (GitHub Pages)</h3>
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('apiConfigModal')">Đóng</button>
+      </div>
+      <div style="font-size:12.5px;color:#334155;background:#f8fafc;border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:12px;line-height:1.5;">
+        <div>• <strong>Cách 1 (Cố định cho mọi người dùng trên GitHub):</strong> Mở tệp <code>config.js</code> trong repo GitHub, dán URL Web App (<code>.../exec</code>) vào biến <code>GAS_API_URL</code> rồi Commit.</div>
+        <div style="margin-top:4px;">• <strong>Cách 2 (Cài trực tiếp trên trình duyệt này):</strong> Dán URL <code>https://script.google.com/macros/s/.../exec</code> vào ô bên dưới và bấm <strong>Kiểm tra &amp; Lưu kết nối</strong>.</div>
+      </div>
+      <div class="form-group">
+        <label for="inputGasApiUrl">URL Web App Google Apps Script (kết thúc bằng <code>/exec</code>)</label>
+        <input type="url" id="inputGasApiUrl" class="form-control" placeholder="https://script.google.com/macros/s/AKfycb.../exec">
+      </div>
+      <div id="apiConfigStatusMsg" style="font-size:12.5px;margin-bottom:12px;min-height:18px;color:var(--muted);"></div>
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-outline btn-sm" onclick="resetGasApiToDemoMode()">🧪 Chuyển về Dữ liệu mẫu</button>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="copyConfigJsSnippet()">📋 Copy mẫu config.js</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btnSaveAndTestGasUrl" onclick="saveAndTestGasApiUrl()">🔌 Kiểm tra &amp; Lưu kết nối</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL XÁC NHẬN THAO TÁC (THAY THẾ CONFIRM NATIVE) -->
+  <div id="confirmModal" class="modal-backdrop">
+    <div class="modal" style="max-width:440px;">
+      <h3 style="color:var(--primary);margin-bottom:10px;font-size:16px;">Xác nhận thao tác</h3>
+      <p id="confirmModalMsg" style="font-size:13.5px;color:var(--text);line-height:1.5;margin-bottom:16px;"></p>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" class="btn btn-outline" onclick="resolveConfirmModal(false)">Hủy</button>
+        <button type="button" class="btn btn-primary" id="btnConfirmModalOk" onclick="resolveConfirmModal(true)">Đồng ý</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
