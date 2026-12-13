@@ -3,7 +3,7 @@
  * Cách 1: Dán link Web App (.../exec) vào DEFAULT_GAS_API_URL ở dòng 6 bên dưới (hoặc trong config.js).
  * Cách 2: Đăng nhập Admin -> vào Tab 5 Cài đặt -> Mục 0 để dán link & xuất tệp app.js.
  * ========================================================================== */
-const DEFAULT_GAS_API_URL = 'https://script.google.com/macros/s/AKfycbyU34Za9aGk4SbHcyF-aeCcQmvBgM-c5tVQoHy2c1ealAyKX4tB8lglfXYg9Fyrls56/exec';
+const DEFAULT_GAS_API_URL = 'https://script.google.com/macros/s/DÁN_LINK_WEB_APP_EXEC_CỦA_BẠN_VÀO_ĐÂY/exec';
 
 const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     const IDLE_TIMEOUT_MS = 30 * 60 * 1000; // Tự động khóa phiên sau 30 phút không thao tác
