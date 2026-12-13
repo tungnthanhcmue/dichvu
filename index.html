@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Quản Lý Phí Dịch Vụ &amp; Sạc Xe Điện - KTX HCMUE</title>
-  <link rel="stylesheet" href="./style.css?v=5.2.1">
+  <link rel="stylesheet" href="./style.css?v=5.3.0">
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
 <body>
@@ -15,9 +15,7 @@
       <div class="login-title">
         <h1>KÝ TÚC XÁ HCMUE</h1>
         <p>Quản Lý Phí Dịch Vụ &amp; Bãi Xe • Tra Cứu Hóa Đơn VietQR • Gạch Nợ Tự Động BankOpenAPI</p>
-        <div style="margin-top:8px;display:flex;align-items:center;justify-content:center;">
-          <span style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:3px 11px;border-radius:999px;background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0;">🛡️ Bảo vệ bởi Cloudflare Zero-Trust Gateway (V5.2)</span>
-        </div>
+
       </div>
 
       <!-- Chuyển đổi giữa Đăng nhập Quản trị và Sinh viên tra cứu Hóa đơn QR -->
@@ -1128,38 +1126,24 @@
           </div>
           <hr style="margin:16px 0;border:none;border-top:1px solid var(--border);">
           <div id="adminSecurityCenterBox">
-            <div class="card-header" style="margin-bottom:8px;">
-              <span class="card-title">8. 🛡️ Trung Tâm Bảo Mật Zero-Trust &amp; Nhật Ký An Ninh</span>
-              <button type="button" class="btn btn-danger btn-sm" onclick="forceRotateSessionSecret()">🚨 Đăng xuất bắt buộc mọi thiết bị lạ</button>
+            <div class="card-header" style="margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+              <span class="card-title">8. 🛡️ Trung Tâm Bảo Mật Hệ Thống &amp; Nhật Ký An Ninh</span>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-outline btn-sm" onclick="adminUnlockBruteForceUi()">🔓 Mở khóa đăng nhập tạm khóa</button>
+                <button type="button" class="btn btn-danger btn-sm" onclick="forceRotateSessionSecret()">🚨 Đăng xuất bắt buộc mọi thiết bị lạ</button>
+              </div>
             </div>
             <div style="font-size:12.5px;color:#065f46;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:10px 12px;margin-bottom:12px;line-height:1.55;">
-              <div>✅ <strong> Ẩn 100% Backend API:</strong> Trình duyệt chỉ giao tiếp nội bộ qua <code>/api</code> trên Cloudflare Pages (<code>CSP connect-src 'self'</code>), không tồn tại bất kỳ đường dẫn máy chủ nội bộ nào ở phía trình duyệt.</div>
-              <div>✅ <strong> Chữ ký số HMAC-SHA256 + Anti-Replay (60s + Nonce):</strong> Chặn 100% mọi công cụ (Postman/cURL/Bot) cố tình bắn trực tiếp vào link <code>/exec</code>.</div>
-              <div>✅ <strong> Mật khẩu &amp; Webhook Fail-Closed:</strong> Mật khẩu băm <code>PBKDF2-HMAC-SHA256 (2.500 vòng)</code>; khóa Brute-force 15 phút sau 5 lần sai; OTP tự hủy sau 5 lần đoán sai; chống Formula Injection trên Google Sheets.</div>
-            </div>
-            <div class="form-grid">
-              <div class="form-group">
-                <label for="set_BAT_KHOA_CONG_GATEWAY">Chặn gọi API trực tiếp vào Google Apps Script</label>
-                <select id="set_BAT_KHOA_CONG_GATEWAY" class="form-control">
-                  <option value="CO">BẬT — Chỉ chấp nhận request có chữ ký HMAC từ Cloudflare /api (Khuyên dùng)</option>
-                  <option value="KHONG">TẮT — Tạm mở khi đang cấu hình lần đầu</option>
-                </select>
-              </div>
-              <div class="form-group">
-                <label for="set_ALLOWED_ORIGINS">Tên miền chính thức được phép gọi cổng /api</label>
-                <input type="text" id="set_ALLOWED_ORIGINS" class="form-control" placeholder="https://dichvu.ktxhcmue.com">
-              </div>
-              <div class="form-group" style="grid-column: span 2;">
-                <label for="inpGatewaySecretAdmin">Cập nhật khóa bí mật GATEWAY_SECRET (Để trống nếu giữ khóa hiện tại: <span id="uiGatewaySecretMask" style="color:var(--success);font-weight:700;">Đã kích hoạt</span>)</label>
-                <input type="password" id="inpGatewaySecretAdmin" class="form-control" autocomplete="new-password" placeholder="Tối thiểu 32 ký tự (Phải trùng khớp với biến GATEWAY_SECRET trên Cloudflare Pages)">
-              </div>
+              <div>✅ <strong>Mã hóa mật khẩu một chiều:</strong> Toàn bộ mật khẩu trong sheet <code>Users</code> tự động băm <code>PBKDF2-HMAC-SHA256 (2.500 vòng + Salt 128-bit)</code>.</div>
+              <div>✅ <strong>Chống tấn công Brute-force &amp; Phiên ký số:</strong> Khóa tạm 15 phút sau 7 lần sai mật khẩu; mã OTP tự hủy ngay sau 5 lần đoán sai; thu hồi phiên trên máy chủ khi bấm Thoát và tự khóa sau 30 phút không thao tác.</div>
+              <div>✅ <strong>Bảo vệ dữ liệu &amp; Webhook Fail-Closed:</strong> Đối chứng giao dịch trực tiếp với máy chủ <code>bankopenapi.com</code>; chặn 100% Google Sheets Formula Injection (<code>=IMPORTDATA</code>, <code>@SUM</code>); che thông tin cá nhân trên cổng tra cứu QR công khai.</div>
             </div>
             <div style="margin-bottom:14px;">
               <div style="font-size:12.5px;font-weight:700;color:var(--primary);margin-bottom:6px;">Nhật ký sự kiện an ninh gần nhất (_SecurityAuditLog)</div>
               <div class="table-wrap" style="max-height:220px;overflow-y:auto;">
                 <table>
                   <thead>
-                    <tr><th>Thời gian</th><th>Sự kiện</th><th>Tài khoản</th><th>IP</th><th>Chi tiết</th></tr>
+                    <tr><th>Thời gian</th><th>Sự kiện</th><th>Tài khoản</th><th>Nguồn</th><th>Chi tiết</th></tr>
                   </thead>
                   <tbody id="tbSecurityAuditLogs">
                     <tr><td colspan="5" style="text-align:center;color:var(--muted);">Chưa có cảnh báo an ninh.</td></tr>
@@ -1512,6 +1496,6 @@
 
   <div id="toast" class="toast"></div>
 
-  <script src="./app.js?v=5.2.1"></script>
+  <script src="./app.js?v=5.3.0"></script>
 </body>
 </html>

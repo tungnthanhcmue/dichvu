@@ -1,3 +1,9 @@
+/* ==========================================================================
+ * CẤU HÌNH LINK WEB APP GOOGLE APPS SCRIPT (CHỈ ADD TRỰC TIẾP TRONG TỆP APP.JS)
+ * Hãy dán link Web App (kết thúc bằng /exec) của Code.gs vào GAS_API_URL bên dưới:
+ * ========================================================================== */
+const GAS_API_URL = 'https://script.google.com/macros/s/DÁN_LINK_WEB_APP_EXEC_CỦA_BẠN_VÀO_ĐÂY/exec';
+
 const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     const IDLE_TIMEOUT_MS = 30 * 60 * 1000; // Tự động khóa phiên sau 30 phút không thao tác
     const ROLE_NAMES = { admin: 'Admin', nguoi_thanh_toan: 'Người bấm thanh toán', ke_toan: 'Kế toán', chuyen_vien: 'Chuyên viên', nhan_vien: 'Nhân viên' };
@@ -54,8 +60,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       'QUYEN_BAM_THANH_TOAN', 'DS_USER_BAM_THANH_TOAN',
       'BANKOPENAPI_ENABLED', 'BANKOPENAPI_BASE_URL', 'BANKOPENAPI_BANK_ACCOUNT_ID',
       'NGAN_HANG_BIN', 'NGAN_HANG_TEN', 'NGAN_HANG_STK', 'NGAN_HANG_CHU_TK',
-      'TIEU_DE_MAIL_XE', 'NOI_DUNG_MAIL_XE',
-      'BAT_KHOA_CONG_GATEWAY', 'ALLOWED_ORIGINS'
+      'TIEU_DE_MAIL_XE', 'NOI_DUNG_MAIL_XE'
     ];
 
     function safeStorageGet(k) {
@@ -209,6 +214,15 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       }
     }
 
+    async function adminUnlockBruteForceUi() {
+      try {
+        const res = await apiCall('unlockLoginLocks', {});
+        showToast(res.message);
+      } catch (err) {
+        showToast('Lỗi mở khóa: ' + (err.message || err));
+      }
+    }
+
     async function forceRotateSessionSecret() {
       const ok = await openConfirmModal('Xoay vòng khóa bí mật phiên sẽ đăng xuất bắt buộc NGAY LẬP TỨC mọi thiết bị khác đang đăng nhập vào hệ thống. Bạn chắc chắn muốn thực hiện?');
       if (!ok) return;
@@ -233,17 +247,33 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       window._t = setTimeout(() => { el.style.display = 'none'; }, 3800);
     }
 
+    function hasConfiguredGasUrl() {
+      const u = String(GAS_API_URL || '').trim();
+      return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/i.test(u) && !/DÁN_LINK|THAY_URL/i.test(u);
+    }
+
     async function apiCall(action, payload = {}) {
+      if (isGasEnv()) {
+        return new Promise((resolve, reject) => {
+          google.script.run
+            .withSuccessHandler(res => resolve(res))
+            .withFailureHandler(err => reject(err))
+            .callApi({ action, payload, token: STATE.token });
+        });
+      }
+
+      if (!hasConfiguredGasUrl()) {
+        throw new Error('Chưa điền link Web App (/exec) vào biến GAS_API_URL ở dòng 5 của tệp app.js!');
+      }
+
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
       const timer = controller ? setTimeout(() => controller.abort(), 45000) : null;
       try {
-        const resp = await fetch('/api', {
+        const resp = await fetch(GAS_API_URL.trim(), {
           method: 'POST',
-          credentials: 'same-origin',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'KTX-HCMUE-Web'
-          },
+          mode: 'cors',
+          redirect: 'follow',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({ action, payload, token: STATE.token }),
           signal: controller ? controller.signal : undefined
         });
@@ -253,7 +283,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
         try {
           parsed = JSON.parse(rawText);
         } catch (parseErr) {
-          throw new Error('Cổng bảo mật /api không phản hồi JSON hợp lệ. Hãy kiểm tra biến môi trường GAS_API_URL và GATEWAY_SECRET trên Cloudflare Pages.');
+          throw new Error('Google Apps Script không trả về JSON. Hãy kiểm tra quyền triển khai Web App đã chọn "Ai có quyền truy cập: Bất kỳ ai (Anyone)".');
         }
         return parsed;
       } catch (err) {
@@ -2439,16 +2469,12 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       });
       const apiKeyIn = document.getElementById('boaApiKeyInput').value.trim();
       const whSecIn = document.getElementById('boaWebhookSecretInput').value.trim();
-      const gwSecEl = document.getElementById('inpGatewaySecretAdmin');
-      const gwSecIn = gwSecEl ? gwSecEl.value.trim() : '';
       if (apiKeyIn) payload.BANKOPENAPI_API_KEY_INPUT = apiKeyIn;
       if (whSecIn) payload.BANKOPENAPI_WEBHOOK_SECRET_INPUT = whSecIn;
-      if (gwSecIn) payload.GATEWAY_SECRET_INPUT = gwSecIn;
 
       const res = await apiCall('saveSettings', payload);
       showToast(res.message);
       if (res.ok) {
-        if (gwSecEl) gwSecEl.value = '';
         STATE.settings = res.settings;
         if (res.webhookUrl) STATE.webhookUrl = res.webhookUrl;
         if (res.bankOpenApiMeta) STATE.bankOpenApiMeta = res.bankOpenApiMeta;
@@ -4791,12 +4817,6 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     }
 
     function renderSecurityCenterPanel() {
-      const maskEl = document.getElementById('uiGatewaySecretMask');
-      if (maskEl && STATE.securityMeta) {
-        maskEl.textContent = STATE.securityMeta.hasGatewaySecret
-          ? ('Đã khóa HMAC: ' + STATE.securityMeta.maskedGatewaySecret)
-          : 'Chưa khởi tạo';
-      }
       const tb = document.getElementById('tbSecurityAuditLogs');
       if (!tb) return;
       const logs = STATE.securityAuditLogs || [];

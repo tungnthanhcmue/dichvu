@@ -1,1 +1,1 @@
-/* V5.2 Zero-Trust: Đã vô hiệu hóa hoàn toàn kết nối API trực tiếp trên trình duyệt. Mọi yêu cầu đi qua cổng nội bộ /api trên Cloudflare Pages. */
+/* Đã gộp cấu hình GAS_API_URL vào dòng 5 của app.js và tắt hoàn toàn hộp thoại Kết nối API trên giao diện. */
