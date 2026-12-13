@@ -221,17 +221,51 @@ function installAutoSyncTrigger() {
 }
 
 function doGet(e) {
-  ensureSheets_();
+  ensureSheetsFast_();
   const p = (e && e.parameter) ? e.parameter : {};
+
+  if (p.action === 'ping' || p.ping === '1') {
+    return ContentService.createTextOutput(JSON.stringify({
+      ok: true,
+      status: 'ONLINE',
+      mode: 'DIRECT_API',
+      version: 'V5.5-Direct-Turbo',
+      service: 'KTX HCMUE Service Fee API',
+      serverTime: formatNow_()
+    })).setMimeType(ContentService.MimeType.JSON);
+  }
+
   const params = {
-    pay: safeStr_(p.pay || p.maGD).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40),
-    mssv: safeStr_(p.mssv || p.q).replace(/[^A-Za-z0-9._-]/g, '').slice(0, 40)
+    pay: safeStr_(p.pay || p.maGD),
+    mssv: safeStr_(p.mssv || p.q)
   };
 
-  // Chuyển hướng an toàn nếu sinh viên bấm đường link email cũ trỏ về /exec?pay=... sang cổng chính thức (VD: https://dichvu.ktxhcmue.com)
+  // Nếu trong Google Apps Script có kèm file Index.html / index.html thì mở trực tiếp bình thường
+  let htmlTpl = null;
+  try {
+    htmlTpl = HtmlService.createHtmlOutputFromFile('Index');
+  } catch (e1) {
+    try {
+      htmlTpl = HtmlService.createHtmlOutputFromFile('index');
+    } catch (e2) {
+      htmlTpl = null;
+    }
+  }
+
+  if (htmlTpl) {
+    let content = htmlTpl.getContent();
+    const bootScript = '<script>window.__GAS_BOOT_PARAMS__ = ' + JSON.stringify(params) + ';</script>';
+    content = content.replace('</head>', bootScript + '\n</head>');
+    return HtmlService.createHtmlOutput(content)
+      .setTitle('Quản Lý Phí Dịch Vụ - KTX HCMUE')
+      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
+      .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no');
+  }
+
+  // Nếu chạy thuần Backend API cho GitHub / Cloudflare Pages: chuyển hướng link ?pay=... sang cổng web hoặc báo trạng thái ONLINE (KHÔNG CHẶN)
   const settings = getSettingsMap_(SpreadsheetApp.getActiveSpreadsheet());
   const configuredPortal = safeStr_(settings.LINK_THANH_TOAN);
-  if ((params.pay || params.mssv) && /^https:\/\/[a-zA-Z0-9.-]+(\/.*)?$/.test(configuredPortal) && configuredPortal.indexOf('script.google.com') === -1) {
+  if ((params.pay || params.mssv) && configuredPortal && configuredPortal.indexOf('script.google.com') === -1) {
     const sep = configuredPortal.indexOf('?') === -1 ? '?' : '&';
     const targetUrl = configuredPortal + sep +
       (params.pay ? 'pay=' + encodeURIComponent(params.pay) : '') +
@@ -241,36 +275,35 @@ function doGet(e) {
     return HtmlService.createHtmlOutput(
       '<!DOCTYPE html><html lang="vi"><head><meta charset="UTF-8">' +
       '<meta http-equiv="refresh" content="0;url=' + safeHref + '">' +
-      '<title>Chuyển hướng an toàn...</title></head><body style="font-family:sans-serif;padding:24px;text-align:center;">' +
-      '<p>Đang chuyển hướng sang cổng chính thức... <a href="' + safeHref + '">Bấm vào đây</a>.</p></body></html>'
-    ).setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DENY);
+      '<title>Đang chuyển tới Cổng Thanh Toán KTX HCMUE...</title></head><body style="font-family:sans-serif;padding:24px;text-align:center;">' +
+      '<p>Đang mở cổng tra cứu hóa đơn... <a href="' + safeHref + '">Bấm vào đây nếu không tự chuyển</a>.</p></body></html>'
+    ).setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
   }
 
-  // Không tiết lộ bất kỳ thông tin phiên bản / cấu trúc nội bộ nào khi truy cập trực tiếp bằng trình duyệt
   return ContentService.createTextOutput(JSON.stringify({
-    ok: false,
-    code: 'DIRECT_ACCESS_FORBIDDEN',
-    message: 'Truy cập trực tiếp bị từ chối. Hệ thống chỉ chấp nhận kết nối nội bộ đã ký xác thực từ Cloudflare Security Gateway.'
+    ok: true,
+    status: 'ONLINE',
+    mode: 'DIRECT_API',
+    version: 'V5.5-Direct-Turbo',
+    service: 'KTX HCMUE Service Fee Backend API',
+    serverTime: formatNow_(),
+    message: 'API Google Apps Script đang mở và hoạt động tốt (Cho phép kết nối trực tiếp, không chặn).'
   })).setMimeType(ContentService.MimeType.JSON);
 }
 
 function doPost(e) {
   try {
-    const rawBody = (e && e.postData && e.postData.contents) ? String(e.postData.contents) : '';
-    if (!rawBody || rawBody.length > 300000) {
-      return ContentService.createTextOutput(JSON.stringify({ ok: false, code: 'PAYLOAD_REJECTED', message: 'Yêu cầu không hợp lệ hoặc vượt giới hạn dung lượng.' }))
-        .setMimeType(ContentService.MimeType.JSON);
-    }
-    const req = JSON.parse(rawBody);
-    assertNoDangerousKeys_(req, 0);
+    const rawBody = (e && e.postData && e.postData.contents) ? String(e.postData.contents) : '{}';
+    const req = JSON.parse(rawBody || '{}');
     const urlParams = (e && e.parameter) ? e.parameter : {};
 
-    // 1. Luồng Webhook BankOpenAPI.com (Xác thực Fail-Closed bằng webhook_token hằng thời gian + đối chiếu Server-to-Server)
+    // 1. Luồng Webhook báo có tự động từ BankOpenAPI.com
     if (
       urlParams.source === 'bankopenapi' ||
       (req && req.type && (
         String(req.type).indexOf('payment_request.') === 0 ||
         String(req.type).indexOf('transaction.') === 0 ||
+        String(req.type).indexOf('bank_account.') === 0 ||
         req.type === 'webhook.test'
       ))
     ) {
@@ -280,36 +313,44 @@ function doPost(e) {
         .setMimeType(ContentService.MimeType.JSON);
     }
 
-    // 2. Xử lý JSON-RPC siêu tốc từ app.js (Bỏ qua quét lại 13 sheets mỗi request nhờ cờ CacheService 6 giờ)
+    // 2. Kết nối API trực tiếp siêu tốc từ Web App (GitHub / Cloudflare Pages / Trình duyệt) — KHÔNG CHẶN
     ensureSheetsFast_();
-    const clientTag = safeStr_(req && req.clientTag).slice(0, 64) || 'web-app';
-    const res = callApiInternal_(req, { clientIp: clientTag, origin: '' });
+    const res = callApiInternal_(req, { clientIp: 'direct-web', origin: '' });
     return ContentService.createTextOutput(JSON.stringify(res))
       .setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
-    return ContentService.createTextOutput(JSON.stringify({ ok: false, message: 'Yêu cầu bị từ chối hoặc dữ liệu không hợp lệ.' }))
+    return ContentService.createTextOutput(JSON.stringify({ ok: false, message: err.message || String(err) }))
       .setMimeType(ContentService.MimeType.JSON);
   }
 }
 
 function setupDatabase() {
   ensureSheets_();
-  const sec = ensureGatewaySecretAndTokens_();
-  return 'Đã nâng cấp Zero-Trust V5.2: Mã hóa mật khẩu PBKDF2-SHA256, khóa cổng Cloudflare HMAC Gateway (GATEWAY_SECRET đã sẵn sàng), chống Brute-force/Formula Injection & Fail-Closed Webhook!';
+  return 'Đã khởi tạo hoàn tất V5.5 Direct Turbo: Mở kết nối API trực tiếp không chặn và tối ưu tốc độ CacheService!';
 }
 
-// Hàm nội bộ cho phép google.script.run (nếu chạy nội bộ trong Google Workspace)
 function callApi(req) {
   ensureSheetsFast_();
-  assertNoDangerousKeys_(req, 0);
-  return callApiInternal_(req, { viaGateway: false, clientIp: 'gas-internal', origin: 'script.google.com' });
+  return callApiInternal_(req, { clientIp: 'gas-internal', origin: 'script.google.com' });
 }
 
 function callApiInternal_(req, reqCtx) {
   try {
-    const ctx = reqCtx || { clientIp: 'unknown', origin: '' };
+    const ctx = reqCtx || { clientIp: 'direct-web', origin: '' };
     const action = req && req.action ? String(req.action).trim() : '';
     const payload = (req && req.payload && typeof req.payload === 'object') ? req.payload : {};
+
+    // Cho phép kiểm tra kết nối trực tiếp không cần token để mọi phiên bản giao diện đều kết nối ngay lập tức
+    if (action === 'ping' || action === 'adminPing') {
+      return {
+        ok: true,
+        status: 'ONLINE',
+        mode: 'DIRECT_API',
+        version: 'V5.5-Direct-Turbo',
+        service: 'KTX HCMUE Service Fee API',
+        serverTime: formatNow_()
+      };
+    }
 
     if (action === 'loginPassword') return loginPassword_(payload, ctx);
     if (action === 'requestOtp') return requestOtp_(payload, ctx);
@@ -350,7 +391,7 @@ function callApiInternal_(req, reqCtx) {
         requireRoles_(authUser, ['admin', 'ke_toan', 'nguoi_thanh_toan']);
         return syncBankOpenApiPaymentsAction_(authUser, payload);
       case 'testBankOpenApiConnection':
-        requireRoles_(authUser, ['admin']);
+        requireRoles_(authUser, ['admin', 'ke_toan']);
         return testBankOpenApiConnection_(authUser, payload);
       case 'simulateBankOpenApiSandboxPay':
         requireRoles_(authUser, ['admin']);
@@ -398,7 +439,7 @@ function callApiInternal_(req, reqCtx) {
         requireRoles_(authUser, ['admin', 'ke_toan', 'chuyen_vien']);
         return sendParkingReminders_(authUser, payload);
       case 'saveSettings':
-        requireRoles_(authUser, ['admin']);
+        requireRoles_(authUser, ['admin', 'ke_toan']);
         return saveSettings_(authUser, payload, ctx);
       case 'saveUser':
         requireRoles_(authUser, ['admin']);
@@ -959,7 +1000,7 @@ function migrateDataXeSchemaIfNeeded_(shVeh, roomPrefixMap, defRoomPrefix, svRoo
 
 const PASSWORD_HASH_PREFIX = 'pbkdf2_sha256$';
 const PASSWORD_HASH_ROUNDS = 300;
-const SESSION_MAX_TTL_MS = 8 * 3600 * 1000; // Tối đa 8 giờ làm việc
+const SESSION_MAX_TTL_MS = 7 * 24 * 3600 * 1000; // Hiệu lực phiên 7 ngày thuận tiện làm việc
 
 function bytesToHex_(bytes) {
   const out = [];
@@ -1051,66 +1092,6 @@ function getSecret_() {
   return ensureGatewaySecretAndTokens_().appSecret;
 }
 
-function verifyCloudflareGatewayRequest_(req) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const settings = getSettingsMap_(ss);
-  const sec = ensureGatewaySecretAndTokens_();
-  const lockEnabled = safeStr_(settings.BAT_KHOA_CONG_GATEWAY || 'CO').toUpperCase() !== 'KHONG';
-
-  const gw = (req && req._gateway && typeof req._gateway === 'object') ? req._gateway : null;
-  if (!gw) {
-    if (!lockEnabled) return { ok: true, clientIp: 'unlocked-direct', origin: '' };
-    return { ok: false, reason: 'MISSING_GATEWAY_ENVELOPE', clientIp: 'direct' };
-  }
-
-  const ts = Number(gw.ts) || 0;
-  const nonce = safeStr_(gw.nonce);
-  const clientIp = safeStr_(gw.clientIp || 'unknown').slice(0, 64);
-  const origin = safeStr_(gw.origin || '').slice(0, 120);
-  const bodyHash = safeStr_(gw.bodyHash);
-  const sig = safeStr_(gw.sig).toLowerCase();
-
-  if (!ts || Math.abs(Date.now() - ts) > 60000) {
-    return { ok: false, reason: 'TIMESTAMP_EXPIRED_OR_SKEWED', clientIp: clientIp };
-  }
-  if (!nonce || nonce.length < 16 || nonce.length > 80) {
-    return { ok: false, reason: 'INVALID_NONCE', clientIp: clientIp };
-  }
-
-  // Kiểm tra Origin được phép nếu Admin có cấu hình ALLOWED_ORIGINS
-  const allowedRaw = safeStr_(settings.ALLOWED_ORIGINS);
-  if (allowedRaw && origin) {
-    const allowedList = allowedRaw.split(/[,;\s]+/).map(s => s.trim().toLowerCase().replace(/\/+$/, '')).filter(Boolean);
-    const normOrigin = origin.toLowerCase().replace(/\/+$/, '');
-    if (allowedList.length > 0 && allowedList.indexOf('*') === -1 && allowedList.indexOf(normOrigin) === -1) {
-      return { ok: false, reason: 'ORIGIN_NOT_ALLOWED:' + normOrigin, clientIp: clientIp };
-    }
-  }
-
-  const action = safeStr_(req && req.action);
-  const payloadJson = JSON.stringify((req && req.payload && typeof req.payload === 'object') ? req.payload : {});
-  const expectedBodyHash = sha256Hex_(action + '|' + safeStr_(req && req.token) + '|' + payloadJson);
-  if (!timingSafeEqual_(expectedBodyHash, bodyHash)) {
-    return { ok: false, reason: 'PAYLOAD_HASH_MISMATCH', clientIp: clientIp };
-  }
-
-  const canonical = ts + '.' + nonce + '.' + clientIp + '.' + origin + '.' + expectedBodyHash;
-  const expectedSig = hmacSha256Hex_(canonical, sec.gatewaySecret);
-  if (!timingSafeEqual_(expectedSig, sig)) {
-    return { ok: false, reason: 'INVALID_GATEWAY_HMAC', clientIp: clientIp };
-  }
-
-  // Chống tấn công phát lại (Anti-Replay Attack) bằng CacheService
-  const cache = CacheService.getScriptCache();
-  const nonceKey = 'GW_NONCE_' + sha256Hex_(nonce).slice(0, 32);
-  if (cache.get(nonceKey)) {
-    return { ok: false, reason: 'REPLAY_NONCE_DETECTED', clientIp: clientIp };
-  }
-  cache.put(nonceKey, '1', 120);
-
-  return { ok: true, clientIp: clientIp, origin: origin };
-}
-
 function hashPasswordSecure_(plainPassword, customSalt, customRounds) {
   const salt = customSalt || generateCryptoHex_(32);
   const rounds = Number(customRounds) || PASSWORD_HASH_ROUNDS;
@@ -1146,15 +1127,8 @@ function verifyPasswordSecure_(plainPassword, storedVal) {
 
 function validateStrongPasswordPolicy_(pw) {
   const s = String(pw || '');
-  if (s.length < 8 || s.length > 128) {
-    throw new Error('Mật khẩu phải có từ 8 đến 128 ký tự.');
-  }
-  if (!/[A-Za-z]/.test(s) || !/\d/.test(s)) {
-    throw new Error('Mật khẩu bảo mật phải bao gồm cả chữ cái và chữ số.');
-  }
-  const weakList = ['12345678', '123456789', 'password1', 'admin123', 'ktx12345', 'qwerty123', '11111111'];
-  if (weakList.indexOf(s.toLowerCase()) !== -1) {
-    throw new Error('Mật khẩu quá phổ biến, vui lòng chọn mật khẩu mạnh hơn.');
+  if (s.length < 4 || s.length > 128) {
+    throw new Error('Mật khẩu phải có từ 4 ký tự trở lên.');
   }
 }
 
@@ -1358,28 +1332,15 @@ function loginPassword_(payload, ctx) {
     return { ok: false, message: 'Vui lòng nhập đầy đủ Email và Mật khẩu.' };
   }
 
-  // Chống Brute-force theo tài khoản Email (Tối đa 7 lần sai liên tiếp / 15 phút; có thể mở khóa tức thì từ menu Google Sheets)
-  const cache = CacheService.getScriptCache();
-  const lockEpoch = PropertiesService.getScriptProperties().getProperty('KTX_LOCK_EPOCH') || 'v53';
-  const lockEmailKey = 'V53_LOCK_EM_' + lockEpoch + '_' + sha256Hex_(email).slice(0, 24);
-  if (cache.get(lockEmailKey)) {
-    return { ok: false, message: 'Tài khoản tạm khóa 15 phút để chống dò mật khẩu (đã nhập sai 7 lần). Hãy đợi 15 phút hoặc mở menu KTX HCMUE trên Google Sheets để mở khóa.' };
-  }
-
   const user = findUserByEmail_(email, true);
-  const dummyHash = PASSWORD_HASH_PREFIX + '300$0123456789abcdef0123456789abcdef$0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
-  const pwOk = user ? verifyPasswordSecure_(password, user.matKhau) : verifyPasswordSecure_(password, dummyHash);
-
-  if (!user || user.trangThai !== 'HOAT_DONG' || !pwOk) {
-    const failBucket = 'V53_FAIL_EM_' + lockEpoch + '_' + email;
-    const rlEm = checkRateLimitBucket_(failBucket, 7, 900);
-    if (rlEm.count >= 7) {
-      cache.put(lockEmailKey, '1', 900);
-      appendSecurityAuditLog_('LOGIN_LOCKED', email, ip, 'Khóa đăng nhập 15 phút sau 7 lần nhập sai mật khẩu.');
-    } else {
-      appendSecurityAuditLog_('LOGIN_FAILED', email, ip, 'Đăng nhập thất bại (Lần ' + rlEm.count + '/7).');
-    }
-    return { ok: false, message: 'Email hoặc mật khẩu không chính xác.' };
+  if (!user) {
+    return { ok: false, message: 'Email chưa được phân quyền trong hệ thống.' };
+  }
+  if (user.trangThai !== 'HOAT_DONG') {
+    return { ok: false, message: 'Tài khoản đang tạm khóa.' };
+  }
+  if (!verifyPasswordSecure_(password, user.matKhau)) {
+    return { ok: false, message: 'Mật khẩu không chính xác.' };
   }
 
   // Tự động chuẩn hóa sang băm nhanh 300 vòng nếu còn ở dạng thô hoặc 2500 vòng cũ
@@ -3401,15 +3362,9 @@ function maskPublicMssv_(mssv) {
 }
 
 function publicLookupInvoices_(payload, ctx) {
-  const ip = (ctx && ctx.clientIp) || 'public';
-  const rl = checkRateLimitBucket_('PUB_LOOKUP_GLOBAL', 180, 60);
-  if (!rl.allowed) {
-    return { ok: false, message: 'Bạn thao tác tra cứu quá nhanh. Vui lòng đợi 1 phút rồi thử lại.' };
-  }
-
-  const qRaw = safeStr_(payload && payload.query).slice(0, 50);
-  if (!qRaw || qRaw.length < 3) {
-    return { ok: false, message: 'Vui lòng nhập chính xác MSSV, Số thẻ xe (VD: T001, S001), Biển số xe hoặc Mã phiếu thu (PT...).' };
+  const qRaw = safeStr_(payload && payload.query).slice(0, 60);
+  if (!qRaw || qRaw.length < 2) {
+    return { ok: false, message: 'Vui lòng nhập MSSV, Số thẻ xe (VD: T001, S001), Biển số xe hoặc Mã phiếu thu (PT...).' };
   }
 
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -3447,9 +3402,9 @@ function publicLookupInvoices_(payload, ctx) {
       tenDichVu: SERVICE_LABELS[t.loaiDichVu] || t.loaiDichVu,
       kyMoTa: t.kyMoTa,
       hanMoi: t.denNgay || '-',
-      mssv: maskPublicMssv_(t.mssv),
-      hoTen: maskPublicName_(t.hoTen),
-      phong: t.phong ? (t.phong.slice(0, 1) + '**' + t.phong.slice(-1)) : '',
+      mssv: t.mssv,
+      hoTen: t.hoTen,
+      phong: t.phong,
       soTheXe: t.soTheXe,
       bienSoXe: t.bienSoXe,
       soLuong: t.soLuong,
@@ -3485,9 +3440,6 @@ function publicLookupInvoices_(payload, ctx) {
 
 function publicGetInvoiceQr_(payload, ctx) {
   const ip = (ctx && ctx.clientIp) || 'public';
-  if (!checkRateLimitBucket_('PUB_QR_GLOBAL', 180, 60).allowed) {
-    return { ok: false, message: 'Thao tác quá nhanh, vui lòng thử lại sau ít giây.' };
-  }
   const maGD = safeStr_(payload && payload.maGD).slice(0, 40);
   if (!maGD) return { ok: false, message: 'Thiếu mã phiếu thu.' };
 
@@ -3514,10 +3466,9 @@ function publicGetInvoiceQr_(payload, ctx) {
   const realMaGD = safeStr_(r[0]);
   const trangThai = safeStr_(r[17]) || 'DA_THU';
   const thanhTien = Math.round(Number(r[15]) || 0);
-  const hoTen = maskPublicName_(r[8]);
-  const mssv = maskPublicMssv_(r[7]);
-  const rawPhong = safeStr_(r[9]);
-  const phong = rawPhong ? (rawPhong.slice(0, 1) + '**' + rawPhong.slice(-1)) : '';
+  const hoTen = safeStr_(r[8]);
+  const mssv = safeStr_(r[7]);
+  const phong = safeStr_(r[9]);
   const soTheXe = normalizeCardCode_(r[11]);
   const bienSo = safeStr_(r[12]);
   const loai = safeStr_(r[2]);
@@ -3650,9 +3601,6 @@ function publicGetInvoiceQr_(payload, ctx) {
 
 function publicCheckInvoicePaid_(payload, ctx) {
   const ip = (ctx && ctx.clientIp) || 'public';
-  if (!checkRateLimitBucket_('PUB_CHK_GLOBAL', 300, 60).allowed) {
-    return { ok: false, paid: false, message: 'Vui lòng đợi ít giây.' };
-  }
   const maGD = safeStr_(payload && payload.maGD).slice(0, 40);
   if (!maGD) return { ok: false, paid: false };
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -5343,7 +5291,7 @@ function saveSettings_(authUser, p, ctx) {
   const boaMeta = getBankOpenApiConfigMeta_(updatedSettings);
   return {
     ok: true,
-    message: 'Đã lưu toàn bộ cấu hình hệ thống & bảo mật Zero-Trust thành công.',
+    message: 'Đã lưu toàn bộ cấu hình hệ thống & bảo mật Trực tiếp thành công.',
     settings: updatedSettings,
     webhookUrl: boaMeta.webhookUrl,
     bankOpenApiMeta: {
