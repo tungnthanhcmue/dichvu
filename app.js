@@ -1,9 +1,5 @@
-window.KTX_CONFIG = window.KTX_CONFIG || {
-      GAS_API_URL: '',
-      REQUEST_TIMEOUT_MS: 45000
-    };
-    const TOKEN_KEY = 'KTX_HCMUE_FEE_TOKEN_V4';
-    const GAS_URL_STORAGE_KEY = 'KTX_HCMUE_FEE_GAS_API_URL_V5';
+const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
+    const IDLE_TIMEOUT_MS = 30 * 60 * 1000; // Tự động khóa phiên sau 30 phút không thao tác
     const ROLE_NAMES = { admin: 'Admin', nguoi_thanh_toan: 'Người bấm thanh toán', ke_toan: 'Kế toán', chuyen_vien: 'Chuyên viên', nhan_vien: 'Nhân viên' };
 
     const SERVICE_NAMES = {
@@ -58,16 +54,18 @@ window.KTX_CONFIG = window.KTX_CONFIG || {
       'QUYEN_BAM_THANH_TOAN', 'DS_USER_BAM_THANH_TOAN',
       'BANKOPENAPI_ENABLED', 'BANKOPENAPI_BASE_URL', 'BANKOPENAPI_BANK_ACCOUNT_ID',
       'NGAN_HANG_BIN', 'NGAN_HANG_TEN', 'NGAN_HANG_STK', 'NGAN_HANG_CHU_TK',
-      'TIEU_DE_MAIL_XE', 'NOI_DUNG_MAIL_XE'
+      'TIEU_DE_MAIL_XE', 'NOI_DUNG_MAIL_XE',
+      'BAT_KHOA_CONG_GATEWAY', 'ALLOWED_ORIGINS'
     ];
 
     function safeStorageGet(k) {
-      try { return localStorage.getItem(k) || ''; } catch (e) { return ''; }
+      try { return sessionStorage.getItem(k) || ''; } catch (e) { return ''; }
     }
     function safeStorageSet(k, v) {
-      try { localStorage.setItem(k, v); } catch (e) {}
+      try { sessionStorage.setItem(k, v); } catch (e) {}
     }
     function safeStorageRemove(k) {
+      try { sessionStorage.removeItem(k); } catch (e) {}
       try { localStorage.removeItem(k); } catch (e) {}
     }
 
@@ -84,6 +82,8 @@ window.KTX_CONFIG = window.KTX_CONFIG || {
       webAppUrl: '',
       webhookUrl: '',
       bankOpenApiMeta: {},
+      securityMeta: null,
+      securityAuditLogs: [],
       users: [],
       mailQuota: 0,
       syncReport: null,
@@ -115,179 +115,48 @@ window.KTX_CONFIG = window.KTX_CONFIG || {
       return typeof google !== 'undefined' && google && google.script && google.script.run;
     }
 
-    function isValidGasExecUrl(rawUrl) {
-      const u = String(rawUrl || '').trim();
-      if (!u) return false;
-      if (/THAY_URL|PASTE_YOUR|YOUR_DEPLOYMENT_ID|AKfycbx_KTX_HCMUE_V5/i.test(u)) return false;
-      return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{15,}\/(exec|dev)(\?.*)?$/i.test(u);
-    }
-
-    function hasConfigJsGasUrl() {
-      return !!(window.KTX_CONFIG && isValidGasExecUrl(window.KTX_CONFIG.GAS_API_URL));
-    }
-
-    function getGasApiUrl() {
+    function isSameOriginGatewayEnv() {
+      if (isGasEnv()) return false;
       try {
-        const sp = new URLSearchParams(window.location.search || '');
-        const fromQuery = (sp.get('api') || '').trim();
-        if (isValidGasExecUrl(fromQuery)) {
-          safeStorageSet(GAS_URL_STORAGE_KEY, fromQuery.split('?')[0]);
-          return fromQuery.split('?')[0];
+        const proto = (window.location && window.location.protocol) || '';
+        const host = (window.location && window.location.hostname) || '';
+        if ((proto === 'https:' || proto === 'http:') && host && host !== 'localhost' && host !== '127.0.0.1') {
+          return true;
         }
       } catch (e) {}
-      const stored = (safeStorageGet(GAS_URL_STORAGE_KEY) || '').trim();
-      if (stored === '__FORCE_DEMO__') return '';
-      if (isValidGasExecUrl(stored)) return stored.split('?')[0];
-      if (window.KTX_CONFIG && isValidGasExecUrl(window.KTX_CONFIG.GAS_API_URL)) {
-        return String(window.KTX_CONFIG.GAS_API_URL).trim().split('?')[0];
-      }
-      return '';
+      return false;
     }
 
-    function isLiveBackendActive() {
-      return !!(isGasEnv() || getGasApiUrl());
+    let _idleTimer = null;
+    function resetIdleWatchdog() {
+      if (_idleTimer) clearTimeout(_idleTimer);
+      if (!STATE.token) return;
+      _idleTimer = setTimeout(() => {
+        if (STATE.token) {
+          logout(true);
+          showToast('Phiên làm việc đã tự động đăng xuất sau 30 phút không thao tác để bảo vệ tài khoản.');
+        }
+      }, IDLE_TIMEOUT_MS);
     }
 
-    function syncApiConnectionBadgeUi() {
-      const badge = document.getElementById('uiApiConnBadge');
-      const demoBox = document.getElementById('previewDemoBox');
-      const chips = document.getElementById('pubDemoQuickChips');
-      const btnLoginApi = document.getElementById('btnOpenApiModalLogin');
+    ['mousemove', 'keydown', 'click', 'touchstart'].forEach(evtName => {
+      window.addEventListener(evtName, () => { if (STATE.token) resetIdleWatchdog(); }, { passive: true });
+    });
 
-      if (isGasEnv()) {
-        if (badge) {
-          badge.textContent = '🟢 Trực tuyến (Google Apps Script)';
-          badge.style.background = '#dcfce7';
-          badge.style.color = '#166534';
-          badge.style.borderColor = '#86efac';
-        }
-        if (btnLoginApi) btnLoginApi.classList.add('hidden');
-        if (demoBox) demoBox.classList.add('hidden');
-        if (chips) chips.classList.add('hidden');
-      } else if (getGasApiUrl()) {
-        if (badge) {
-          badge.textContent = '🟢 Đã kết nối Google Sheets API';
-          badge.style.background = '#dcfce7';
-          badge.style.color = '#166534';
-          badge.style.borderColor = '#86efac';
-        }
-        // Nếu đã khóa cứng URL trong config.js trên GitHub thì ẩn nút cài API khỏi giao diện công khai của SV cho gọn
-        if (btnLoginApi) {
-          if (hasConfigJsGasUrl() && !safeStorageGet(GAS_URL_STORAGE_KEY)) btnLoginApi.classList.add('hidden');
-          else btnLoginApi.classList.remove('hidden');
-        }
-        if (demoBox) demoBox.classList.add('hidden');
-        if (chips) chips.classList.add('hidden');
-      } else {
-        if (badge) {
-          badge.textContent = '🟠 Chế độ Dữ liệu mẫu (Chưa gắn URL Code.gs)';
-          badge.style.background = '#fef3c7';
-          badge.style.color = '#92400e';
-          badge.style.borderColor = '#fde68a';
-        }
-        if (btnLoginApi) btnLoginApi.classList.remove('hidden');
+    window.addEventListener('DOMContentLoaded', () => {
+      // Xóa sạch mọi vết URL / token cũ từng lưu trong localStorage từ phiên bản trước
+      try {
+        localStorage.removeItem('KTX_HCMUE_FEE_GAS_API_URL_V5');
+        localStorage.removeItem('KTX_HCMUE_FEE_TOKEN_V4');
+      } catch (e) {}
+
+      if (!isGasEnv() && !isSameOriginGatewayEnv()) {
+        const demoBox = document.getElementById('previewDemoBox');
+        const chips = document.getElementById('pubDemoQuickChips');
         if (demoBox) demoBox.classList.remove('hidden');
         if (chips) chips.classList.remove('hidden');
       }
-    }
 
-    function openApiConfigModal() {
-      const cur = getGasApiUrl() || ((window.KTX_CONFIG && window.KTX_CONFIG.GAS_API_URL) || '');
-      const inp = document.getElementById('inputGasApiUrl');
-      if (inp) inp.value = isValidGasExecUrl(cur) ? cur : '';
-      const msg = document.getElementById('apiConfigStatusMsg');
-      if (msg) {
-        msg.style.color = 'var(--muted)';
-        msg.textContent = getGasApiUrl()
-          ? ('Đang kết nối tới: ' + getGasApiUrl())
-          : 'Hiện đang chạy dữ liệu mẫu cục bộ. Dán URL /exec của Code.gs để kết nối dữ liệu thật.';
-      }
-      document.getElementById('apiConfigModal').classList.add('show');
-    }
-
-    async function saveAndTestGasApiUrl() {
-      const inp = document.getElementById('inputGasApiUrl');
-      const msg = document.getElementById('apiConfigStatusMsg');
-      const btn = document.getElementById('btnSaveAndTestGasUrl');
-      const raw = (inp ? inp.value : '').trim();
-
-      if (!isValidGasExecUrl(raw)) {
-        if (msg) {
-          msg.style.color = 'var(--danger)';
-          msg.textContent = 'URL không hợp lệ. URL phải có dạng https://script.google.com/macros/s/.../exec';
-        }
-        return;
-      }
-
-      const cleanUrl = raw.split('?')[0];
-      if (btn) btn.disabled = true;
-      if (msg) {
-        msg.style.color = 'var(--primary)';
-        msg.textContent = 'Đang kiểm tra kết nối tới Google Apps Script...';
-      }
-
-      try {
-        const resp = await fetch(cleanUrl, {
-          method: 'POST',
-          mode: 'cors',
-          redirect: 'follow',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ action: 'ping', payload: {} })
-        });
-        const txt = await resp.text();
-        let data = null;
-        try { data = JSON.parse(txt); } catch (e) {}
-        if (!data || !data.ok) {
-          throw new Error((data && data.message) || 'Apps Script không trả về JSON hợp lệ. Hãy chắc chắn mục "Ai có quyền truy cập" đã chọn "Bất kỳ ai (Anyone)".');
-        }
-        safeStorageSet(GAS_URL_STORAGE_KEY, cleanUrl);
-        syncApiConnectionBadgeUi();
-        if (msg) {
-          msg.style.color = 'var(--success)';
-          msg.textContent = '✅ Kết nối thành công (' + (data.version || 'Code.gs') + ' • ' + (data.serverTime || 'OK') + ')!';
-        }
-        showToast('Đã kết nối thành công tới Google Apps Script Backend!');
-        setTimeout(() => {
-          closeModal('apiConfigModal');
-          if (STATE.token) refreshAllData(true);
-        }, 700);
-      } catch (err) {
-        if (msg) {
-          msg.style.color = 'var(--danger)';
-          msg.textContent = '❌ Không kết nối được: ' + (err.message || err);
-        }
-      } finally {
-        if (btn) btn.disabled = false;
-      }
-    }
-
-    function resetGasApiToDemoMode() {
-      safeStorageSet(GAS_URL_STORAGE_KEY, '__FORCE_DEMO__');
-      syncApiConnectionBadgeUi();
-      const msg = document.getElementById('apiConfigStatusMsg');
-      if (msg) {
-        msg.style.color = 'var(--warning)';
-        msg.textContent = 'Đã chuyển về chế độ Dữ liệu mẫu.';
-      }
-      showToast('Đã chuyển sang chế độ Dữ liệu mẫu.');
-      closeModal('apiConfigModal');
-    }
-
-    function copyConfigJsSnippet() {
-      const inp = document.getElementById('inputGasApiUrl');
-      const u = (inp && isValidGasExecUrl(inp.value)) ? inp.value.trim().split('?')[0] : (getGasApiUrl() || 'https://script.google.com/macros/s/THAY_URL_EXEC_CUA_BAN_VAO_DAY/exec');
-      const snippet = `window.KTX_CONFIG = {\n  GAS_API_URL: '${u}',\n  REQUEST_TIMEOUT_MS: 45000\n};\n`;
-      copyTextValue(snippet, 'config.js');
-    }
-
-    window.addEventListener('DOMContentLoaded', () => {
-      syncApiConnectionBadgeUi();
-      if (!isLiveBackendActive()) {
-        document.getElementById('loginPass').value = '123456';
-      } else {
-        document.getElementById('loginPass').value = '';
-      }
-      // Tự động mở cổng Tra cứu hóa đơn & QR nếu sinh viên bấm từ đường link Email (?pay=PT...&mssv=...)
       const bootParams = getInitialUrlQueryParams();
       if (bootParams.pay || bootParams.mssv) {
         switchLoginPortalView('STUDENT');
@@ -296,8 +165,65 @@ window.KTX_CONFIG = window.KTX_CONFIG || {
         runPublicInvoiceLookup(bootParams.pay || '');
         return;
       }
-      if (STATE.token) refreshAllData(true);
+      if (STATE.token) {
+        resetIdleWatchdog();
+        refreshAllData(true);
+      }
     });
+
+    function openChangePasswordModal() {
+      document.getElementById('inpCurPass').value = '';
+      document.getElementById('inpNewPass').value = '';
+      document.getElementById('inpNewPassConfirm').value = '';
+      document.getElementById('changePasswordModal').classList.add('show');
+    }
+
+    async function submitChangeMyPassword() {
+      const currentPassword = document.getElementById('inpCurPass').value;
+      const newPassword = document.getElementById('inpNewPass').value;
+      const confirmPw = document.getElementById('inpNewPassConfirm').value;
+      if (!currentPassword || !newPassword) {
+        showToast('Vui lòng nhập mật khẩu hiện tại và mật khẩu mới.');
+        return;
+      }
+      if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+        showToast('Mật khẩu mới phải từ 8 ký tự trở lên và gồm cả chữ cái lẫn chữ số.');
+        return;
+      }
+      if (newPassword !== confirmPw) {
+        showToast('Xác nhận mật khẩu mới không khớp.');
+        return;
+      }
+      try {
+        const res = await apiCall('changeMyPassword', { currentPassword, newPassword });
+        showToast(res.message);
+        if (res.ok) {
+          if (res.newToken) {
+            STATE.token = res.newToken;
+            safeStorageSet(TOKEN_KEY, res.newToken);
+          }
+          closeModal('changePasswordModal');
+        }
+      } catch (err) {
+        showToast('Lỗi đổi mật khẩu: ' + (err.message || err));
+      }
+    }
+
+    async function forceRotateSessionSecret() {
+      const ok = await openConfirmModal('Xoay vòng khóa bí mật phiên sẽ đăng xuất bắt buộc NGAY LẬP TỨC mọi thiết bị khác đang đăng nhập vào hệ thống. Bạn chắc chắn muốn thực hiện?');
+      if (!ok) return;
+      try {
+        const res = await apiCall('rotateSessionSecret', {});
+        showToast(res.message);
+        if (res.ok && res.newToken) {
+          STATE.token = res.newToken;
+          safeStorageSet(TOKEN_KEY, res.newToken);
+          await refreshAllData(true);
+        }
+      } catch (err) {
+        showToast('Lỗi xoay khóa phiên: ' + (err.message || err));
+      }
+    }
 
     function showToast(msg) {
       const el = document.getElementById('toast');
@@ -307,823 +233,36 @@ window.KTX_CONFIG = window.KTX_CONFIG || {
       window._t = setTimeout(() => { el.style.display = 'none'; }, 3800);
     }
 
-    /* ================= MÔI TRƯỜNG DEMO KHI XEM TRƯỚC NGOÀI GOOGLE APPS SCRIPT ================= */
-    const DEMO_DB = {
-      settings: {
-        GIA_XE_NOI_TRU: '90000',
-        GIA_SAC_DIEN: '100000',
-        GIA_XE_NGOAI_1: '150000',
-        GIA_XE_NGOAI_2: '200000',
-        GIA_XE_NGOAI_3: '250000',
-        GIA_XE_NGOAI_4: '200000',
-        GIA_XE_LUOT: '5000',
-        GIA_TU_LANH: '120000',
-        GIA_HS_MOI: '100000',
-        GIA_MAY_GIAT: '15000',
-        PHONG_MAC_DINH_THE: 'T',
-        THE_NAM_TIEN_TO: 'T', THE_NAM_TU: '1', THE_NAM_DEN: '399',
-        THE_NU_TIEN_TO: 'S', THE_NU_TU: '1', THE_NU_DEN: '999',
-        THE_NGOAI_TIEN_TO: 'T', THE_NGOAI_TU: '401', THE_NGOAI_DEN: '599',
-        THE_AV_TIEN_TO: 'AV', THE_AV_TU: '1', THE_AV_DEN: '999',
-        THE_TA_TIEN_TO: 'TA', THE_TA_TU: '1', THE_TA_DEN: '999',
-        HK1_TEN: 'Học kỳ 1 (2026-2027)', HK1_TU_NGAY: '01/09/2026', HK1_DEN_NGAY: '31/01/2027', HK1_SO_THANG: '5',
-        HK2_TEN: 'Học kỳ 2 (2026-2027)', HK2_TU_NGAY: '01/02/2027', HK2_DEN_NGAY: '30/06/2027', HK2_SO_THANG: '5',
-        HKHE_TEN: 'Học kỳ Hè (2027)', HKHE_TU_NGAY: '01/07/2027', HKHE_DEN_NGAY: '31/08/2027', HKHE_SO_THANG: '2',
-        LINK_THANH_TOAN: 'https://dichvu.ktxhcmue.com',
-        TIEU_DE_MAIL_THANH_TOAN: '[KTX HCMUE] Đề nghị thanh toán phí dịch vụ - Phiếu {{MA_PHIEU}} ({{DICH_VU}})',
-        NOI_DUNG_MAIL_THANH_TOAN: 'Xin chào {{HO_TEN}} (MSSV: {{MSSV}} - Phòng {{PHONG}}),\nĐề nghị thanh toán phiếu {{MA_PHIEU}} ({{DICH_VU}} - {{SO_THE_XE}}) số tiền {{SO_TIEN}} VNĐ.\nBấm vào link để lấy mã VietQR thanh toán: {{LINK_THANH_TOAN}}',
-        QUYEN_BAM_THANH_TOAN: 'admin,ke_toan,nguoi_thanh_toan',
-        DS_USER_BAM_THANH_TOAN: 'thungan@ktxhcmue.com',
-        BANKOPENAPI_ENABLED: 'CO',
-        BANKOPENAPI_BASE_URL: 'https://app.bankopenapi.com/api/v1',
-        BANKOPENAPI_BANK_ACCOUNT_ID: 'ba_demo_sacombank_ktx',
-        NGAN_HANG_BIN: '970403',
-        NGAN_HANG_TEN: 'Sacombank',
-        NGAN_HANG_STK: '060123456789',
-        NGAN_HANG_CHU_TK: 'KY TUC XA DH SU PHAM TPHCM',
-        TIEU_DE_MAIL_XE: '[KTX HCMUE] Nhắc nhở gia hạn phí xe / sạc điện - Thẻ {{SO_THE_XE}} ({{BIEN_SO}})',
-        NOI_DUNG_MAIL_XE: 'Xin chào {{HO_TEN}},\nPhương tiện Số thẻ {{SO_THE_XE}} - Biển số {{BIEN_SO}} ({{LOAI_XE}}) có hạn đóng phí {{HANG_MUC_NHAC}} đến {{THU_DEN_NGAY}} đã quá hạn.\nĐơn giá: {{SO_TIEN}} VNĐ/tháng.'
-      },
-      boaMeta: {
-        hasApiKey: true,
-        maskedApiKey: 'boa_test_••••••••9K2Q',
-        isSandboxKey: true,
-        hasWebhookSecret: true,
-        webhookUrl: 'https://script.google.com/macros/s/AKfycbx_KTX_HCMUE_V5/exec?source=bankopenapi&webhook_token=ktxhcmue2026boa'
-      },
-      users: [
-        { email: 'admin@ktxhcmue.com', hoTen: 'Admin Hệ Thống', vaiTro: 'admin', matKhau: '123456', trangThai: 'HOAT_DONG', ngayTao: '01/09/2026 08:00' },
-        { email: 'thungan@ktxhcmue.com', hoTen: 'Nguyễn Thu Ngân (Người bấm TT)', vaiTro: 'nguoi_thanh_toan', matKhau: '123456', trangThai: 'HOAT_DONG', ngayTao: '05/09/2026 08:30' },
-        { email: 'ketoan@ktxhcmue.com', hoTen: 'Kế Toán KTX', vaiTro: 'ke_toan', matKhau: '123456', trangThai: 'HOAT_DONG', ngayTao: '01/09/2026 08:00' }
-      ],
-      paymentHistory: [
-        { maLichSu: 'LSTT261102101801', thoiGianThanhToan: '02/11/2026 10:18', maGD: 'PT261102101500', loaiDichVu: 'SAC_DIEN', soTheXe: 'S001', bienSoXe: '59-MĐ1 888.68', mssv: '49.01.601.025', hoTen: 'Lê Hoàng Ngọc Trâm', phong: 'A002', soTien: 100000, hanCu: '(Chưa có hạn cũ)', hanMoi: '30/11/2026', kenhGachNo: 'BANKOPENAPI_WEBHOOK', emailNguoiBam: 'webhook@bankopenapi.com', tenNguoiBamThanhToan: 'BankOpenAPI (Gạch nợ tự động)', maThamChieuNH: 'BankOpenAPI TT8M4P2K' },
-        { maLichSu: 'LSTT261101083501', thoiGianThanhToan: '01/11/2026 08:35', maGD: 'PT261101083011', loaiDichVu: 'XE_NOI_TRU_T', soTheXe: 'T001', bienSoXe: '59-X3 123.45', mssv: '49.01.104.001', hoTen: 'Nguyễn Văn Minh', phong: 'A302', soTien: 90000, hanCu: '31/10/2026', hanMoi: '30/11/2026', kenhGachNo: 'THU_CONG', emailNguoiBam: 'thungan@ktxhcmue.com', tenNguoiBamThanhToan: 'Nguyễn Thu Ngân (thungan@ktxhcmue.com)', maThamChieuNH: 'Xác nhận tại quầy' },
-        { maLichSu: 'LSTT260905092001', thoiGianThanhToan: '05/09/2026 09:20', maGD: 'PT260905091522', loaiDichVu: 'XE_NOI_TRU_S', soTheXe: 'S001', bienSoXe: '59-MĐ1 888.68', mssv: '49.01.601.025', hoTen: 'Lê Hoàng Ngọc Trâm', phong: 'A002', soTien: 450000, hanCu: '(Xe mới)', hanMoi: '31/01/2027', kenhGachNo: 'THU_CONG', emailNguoiBam: 'ketoan@ktxhcmue.com', tenNguoiBamThanhToan: 'Kế Toán KTX (ketoan@ktxhcmue.com)', maThamChieuNH: 'Thu trọn gói HK1' }
-      ],
-      rooms: [
-        { phong: 'A002', kyHieuThe: 'S', ghiChu: 'Tầng trệt khu A - Cài chữ S', capNhatCuoi: '13/12/2026 14:00' },
-        { phong: 'A202', kyHieuThe: 'T', ghiChu: 'Tầng 2 khu A - Cài chữ T', capNhatCuoi: '13/12/2026 14:00' },
-        { phong: 'A302', kyHieuThe: 'T', ghiChu: 'Tầng 3 khu A - Cài chữ T', capNhatCuoi: '13/12/2026 14:00' },
-        { phong: 'A410', kyHieuThe: 'T', ghiChu: 'Tầng 4 khu A - Cài chữ T', capNhatCuoi: '13/12/2026 14:00' },
-        { phong: 'B205', kyHieuThe: 'S', ghiChu: 'Tầng 2 khu B - Cài chữ S', capNhatCuoi: '13/12/2026 14:00' },
-        { phong: 'B310', kyHieuThe: 'S', ghiChu: 'Tầng 3 khu B - Cài chữ S', capNhatCuoi: '13/12/2026 14:00' }
-      ],
-      dataSV: [
-        { mssv: '49.01.104.001', hoTen: 'Nguyễn Văn Minh', gioiTinh: 'NAM', phong: 'A302', khoa: 'CNTT', email: '4901104001@student.hcmue.edu.vn', soDienThoai: '0901234567', ghiChu: '' },
-        { mssv: '49.01.601.025', hoTen: 'Lê Hoàng Ngọc Trâm', gioiTinh: 'NU', phong: 'A002', khoa: 'Ngữ Văn', email: '4901601025@student.hcmue.edu.vn', soDienThoai: '0908889999', ghiChu: 'Phòng A002 cài chữ S' },
-        { mssv: '49.01.104.099', hoTen: 'Trần Quốc Tuấn', gioiTinh: 'NAM', phong: 'A202', khoa: 'CNTT', email: '4901104099@student.hcmue.edu.vn', soDienThoai: '0905556677', ghiChu: 'Phòng A202 cài chữ T' },
-        { mssv: '50.01.101.088', hoTen: 'Phạm Quốc Bảo', gioiTinh: 'NAM', phong: 'A410', khoa: 'Toán - Tin', email: '5001101088@student.hcmue.edu.vn', soDienThoai: '0933445566', ghiChu: '' },
-        { mssv: '50.01.753.012', hoTen: 'Trần Ngọc Bảo Châu', gioiTinh: 'NU', phong: 'B310', khoa: 'Giáo dục Tiểu học', email: '5001753012@student.hcmue.edu.vn', soDienThoai: '0911223344', ghiChu: '' }
-      ],
-      knownSyncedMssv: {
-        '49.01.104.001': 'DA_DONG_BO',
-        '49.01.601.025': 'DA_DONG_BO',
-        '49.01.104.099': 'DA_DONG_BO',
-        '50.01.101.088': 'DA_DONG_BO',
-        '50.01.753.012': 'DA_DONG_BO'
-      },
-      students: [
-        { mssv: '49.01.104.001', hoTen: 'Nguyễn Văn Minh', gioiTinh: 'NAM', phong: 'A302', khoa: 'CNTT', email: '4901104001@student.hcmue.edu.vn', soDienThoai: '0901234567', hanTuLanh: '30/11/2026', trangThaiO: 'DANG_O', ghiChu: '' },
-        { mssv: '49.01.601.025', hoTen: 'Lê Hoàng Ngọc Trâm', gioiTinh: 'NU', phong: 'A002', khoa: 'Ngữ Văn', email: '4901601025@student.hcmue.edu.vn', soDienThoai: '0908889999', hanTuLanh: '31/01/2027', trangThaiO: 'DANG_O', ghiChu: 'Phòng A002 -> Thẻ S' },
-        { mssv: '49.01.104.099', hoTen: 'Trần Quốc Tuấn', gioiTinh: 'NAM', phong: 'A202', khoa: 'CNTT', email: '4901104099@student.hcmue.edu.vn', soDienThoai: '0905556677', hanTuLanh: '', trangThaiO: 'DANG_O', ghiChu: 'Phòng A202 -> Thẻ T' },
-        { mssv: '50.01.101.088', hoTen: 'Phạm Quốc Bảo', gioiTinh: 'NAM', phong: 'A410', khoa: 'Toán - Tin', email: '5001101088@student.hcmue.edu.vn', soDienThoai: '0933445566', hanTuLanh: '', trangThaiO: 'DANG_O', ghiChu: '' },
-        { mssv: '50.01.753.012', hoTen: 'Trần Ngọc Bảo Châu', gioiTinh: 'NU', phong: 'B310', khoa: 'Giáo dục Tiểu học', email: '5001753012@student.hcmue.edu.vn', soDienThoai: '0911223344', hanTuLanh: '', trangThaiO: 'DANG_O', ghiChu: '' }
-      ],
-      dsXeCu: [
-        { phong: 'A302', hoTen: 'Nguyễn Văn Minh', mssv: '49.01.104.001', soTheXe: 'T001', bienSoXe: '59-X3 123.45', tenXe: 'Honda Vision Trắng', ngayDangKy: '01/09/2026' },
-        { phong: '', hoTen: 'Lê Anh Khoa', mssv: '', soTheXe: 'AV002', bienSoXe: '59-K2 909.19', tenXe: 'Honda Vario Xanh', ngayDangKy: '12/11/2026' }
-      ],
-      vehicles: [
-        { soTheXe: 'T001', phanLoaiXe: 'XE_NOI_TRU_T', mssv: '49.01.104.001', hoTen: 'Nguyễn Văn Minh', phong: 'A302', bienSoXe: '59-X3 123.45', tenXe: 'Honda Vision Trắng', mucPhiThang: 90000, thuDenNgay: '30/11/2026', lanNhacCuoi: '', trangThaiXe: 'DANG_GUI', ngayHuy: '', ghiChu: '', laXeDien: false, mucPhiSacThang: 0, sacDenNgay: '', ngayDangKy: '01/09/2026' },
-        { soTheXe: 'S001', phanLoaiXe: 'XE_NOI_TRU_S', mssv: '49.01.601.025', hoTen: 'Lê Hoàng Ngọc Trâm', phong: 'A002', bienSoXe: '59-MĐ1 888.68', tenXe: 'VinFast Feliz S Xanh', mucPhiThang: 90000, thuDenNgay: '31/01/2027', lanNhacCuoi: '', trangThaiXe: 'DANG_GUI', ngayHuy: '', ghiChu: '', laXeDien: true, mucPhiSacThang: 100000, sacDenNgay: '30/11/2026', ngayDangKy: '05/09/2026' },
-        { soTheXe: 'T401', phanLoaiXe: 'XE_NGOAI_1', mssv: '', hoTen: 'Trần Thị Thu Hà', phong: '', bienSoXe: '59-G2 678.90', tenXe: 'Yamaha Sirius Đỏ', mucPhiThang: 150000, thuDenNgay: '30/11/2026', lanNhacCuoi: '', trangThaiXe: 'DANG_GUI', ngayHuy: '', ghiChu: '', laXeDien: false, mucPhiSacThang: 0, sacDenNgay: '', ngayDangKy: '10/09/2026' },
-        { soTheXe: 'T402', phanLoaiXe: 'XE_NGOAI_2', mssv: '', hoTen: 'Đặng Hoàng Nam', phong: '', bienSoXe: '59-C1 456.78', tenXe: 'Honda SH Mode Xám', mucPhiThang: 200000, thuDenNgay: '31/12/2026', lanNhacCuoi: '', trangThaiXe: 'DANG_GUI', ngayHuy: '', ghiChu: '', laXeDien: false, mucPhiSacThang: 0, sacDenNgay: '', ngayDangKy: '15/09/2026' },
-        { soTheXe: 'T403', phanLoaiXe: 'XE_NGOAI_4', mssv: '', hoTen: 'Nguyễn Hoàng Hải (Sacombank)', phong: 'Sacombank', bienSoXe: '59-S2 889.90', tenXe: 'Honda AirBlade Đen', mucPhiThang: 200000, thuDenNgay: '30/11/2026', lanNhacCuoi: '', trangThaiXe: 'DANG_GUI', ngayHuy: '', ghiChu: 'Ngân hàng Sacombank thanh toán chung', laXeDien: false, mucPhiSacThang: 0, sacDenNgay: '', ngayDangKy: '01/10/2026' },
-        { soTheXe: 'AV001', phanLoaiXe: 'XE_KHACH_AV', mssv: '', hoTen: 'Nguyễn Quốc Huy', phong: '', bienSoXe: '59-P1 334.45', tenXe: 'Honda AirBlade Đen', mucPhiThang: 0, thuDenNgay: '', lanNhacCuoi: '', trangThaiXe: 'DANG_GUI', ngayHuy: '', ghiChu: '', laXeDien: false, mucPhiSacThang: 0, sacDenNgay: '', ngayDangKy: '15/10/2026' },
-        { soTheXe: 'TA001', phanLoaiXe: 'XE_KHACH_TA', mssv: '', hoTen: 'Phạm Minh Thư', phong: '', bienSoXe: '59-F1 778.89', tenXe: 'Yamaha Grande Trắng', mucPhiThang: 0, thuDenNgay: '', lanNhacCuoi: '', trangThaiXe: 'DANG_GUI', ngayHuy: '', ghiChu: '', laXeDien: false, mucPhiSacThang: 0, sacDenNgay: '', ngayDangKy: '20/10/2026' },
-        { soTheXe: 'T002', phanLoaiXe: 'XE_NOI_TRU_T', mssv: '49.01.104.099', hoTen: 'Trần Quốc Tuấn', phong: 'A202', bienSoXe: '59-AA 668.89', tenXe: 'Honda Wave Alpha', mucPhiThang: 90000, thuDenNgay: '', lanNhacCuoi: '', trangThaiXe: 'DANG_GUI', ngayHuy: '', ghiChu: '', laXeDien: false, mucPhiSacThang: 0, sacDenNgay: '', ngayDangKy: '10/09/2026' },
-        { soTheXe: 'S002', phanLoaiXe: 'XE_NOI_TRU_S', mssv: '50.01.753.012', hoTen: 'Trần Ngọc Bảo Châu', phong: 'B310', bienSoXe: '59-MĐ2 234.56', tenXe: 'Yadea Odora Trắng', mucPhiThang: 90000, thuDenNgay: '', lanNhacCuoi: '', trangThaiXe: 'DANG_GUI', ngayHuy: '', ghiChu: '', laXeDien: true, mucPhiSacThang: 100000, sacDenNgay: '', ngayDangKy: '15/09/2026' },
-        { soTheXe: 'T003', phanLoaiXe: 'XE_NOI_TRU_T', mssv: '50.01.101.088', hoTen: 'Phạm Quốc Bảo', phong: 'A410', bienSoXe: 'KHÔNG', tenXe: 'Xe đạp thể thao', mucPhiThang: 90000, thuDenNgay: '', lanNhacCuoi: '', trangThaiXe: 'DANG_GUI', ngayHuy: '', ghiChu: '', laXeDien: false, mucPhiSacThang: 0, sacDenNgay: '', ngayDangKy: '17/09/2026' }
-      ],
-      transactions: [
-        { maGD: 'PT261213153099', ngayThu: '13/12/2026 15:30', loaiDichVu: 'XE_NGOAI_2', cheDoThu: 'MOT_THANG', kyMoTa: 'Thu 1 tháng (Đến 31/01/2027)', tuNgay: '01/01/2027', denNgay: '31/01/2027', mssv: '', hoTen: 'Đặng Hoàng Nam', phong: '', email: '', soTheXe: 'T402', bienSoXe: '59-C1 456.78', soLuong: 1, donGia: 200000, thanhTien: 200000, phuongThuc: 'CHUYEN_KHOAN', trangThai: 'CHO_THANH_TOAN', ghiChu: 'Phiếu mẫu chờ khách thanh toán (Bấm Thanh toán để nâng hạn T402 từ 31/12/2026 -> 31/01/2027)', nguoiThu: 'ketoan@ktxhcmue.com' },
-        { maGD: 'PT261102101500', ngayThu: '02/11/2026 10:15', loaiDichVu: 'SAC_DIEN', cheDoThu: 'MOT_THANG', kyMoTa: '1 tháng (01/11/2026 - 30/11/2026)', tuNgay: '01/11/2026', denNgay: '30/11/2026', mssv: '49.01.601.025', hoTen: 'Lê Hoàng Ngọc Trâm', phong: 'B205', email: '4901601025@student.hcmue.edu.vn', soTheXe: 'S001', bienSoXe: '59-MĐ1 888.68', soLuong: 1, donGia: 100000, thanhTien: 100000, phuongThuc: 'CHUYEN_KHOAN', trangThai: 'DA_THU', ghiChu: 'Thu tiền sạc xe điện tháng 11', nguoiThu: 'ketoan@ktxhcmue.com' },
-        { maGD: 'PT261101083011', ngayThu: '01/11/2026 08:30', loaiDichVu: 'XE_NOI_TRU_T', cheDoThu: 'MOT_THANG', kyMoTa: '1 tháng (01/11/2026 - 30/11/2026)', tuNgay: '01/11/2026', denNgay: '30/11/2026', mssv: '49.01.104.001', hoTen: 'Nguyễn Văn Minh', phong: 'A302', email: '4901104001@student.hcmue.edu.vn', soTheXe: 'T001', bienSoXe: '59-X3 123.45', soLuong: 1, donGia: 90000, thanhTien: 90000, phuongThuc: 'CHUYEN_KHOAN', trangThai: 'DA_THU', ghiChu: 'Thu tiền xe bãi trước Nam T11', nguoiThu: 'ketoan@ktxhcmue.com' },
-        { maGD: 'PT260905091522', ngayThu: '05/09/2026 09:15', loaiDichVu: 'XE_NOI_TRU_S', cheDoThu: 'HOC_KY', kyMoTa: 'Học kỳ 1 (01/09/2026 - 31/01/2027)', tuNgay: '01/09/2026', denNgay: '31/01/2027', mssv: '49.01.601.025', hoTen: 'Lê Hoàng Ngọc Trâm', phong: 'B205', email: '4901601025@student.hcmue.edu.vn', soTheXe: 'S001', bienSoXe: '59-MĐ1 888.68', soLuong: 5, donGia: 90000, thanhTien: 450000, phuongThuc: 'CHUYEN_KHOAN', trangThai: 'DA_THU', ghiChu: 'Thu tiền xe bãi sau Nữ HK1', nguoiThu: 'ketoan@ktxhcmue.com' }
-      ],
-      mailQuota: 98
-    };
-
-    function isFreeGuestType(code) {
-      return code === 'XE_KHACH_AV' || code === 'XE_KHACH_TA';
-    }
-
-    function recomputeDemoVehicles() {
-      const todayTs = vnDateToTs(isoToVn(todayIso()));
-      DEMO_DB.vehicles.forEach(v => {
-        const isFree = isFreeGuestType(v.phanLoaiXe);
-        const isCancelled = v.trangThaiXe === 'DA_HUY';
-        v.isFreeGuest = isFree;
-        if (isFree) {
-          v.mucPhiThang = 0;
-          if (v.thuDenNgay === 'KHONG_HET_HAN') v.thuDenNgay = '';
-        }
-        const pTs = isFree ? Number.MAX_SAFE_INTEGER : vnDateToTs(v.thuDenNgay);
-        v.conHan = isCancelled ? false : (isFree ? true : (pTs !== null && pTs >= todayTs));
-        v.trangThaiDong = isCancelled ? 'DA_HUY' : (v.conHan ? 'CON_HAN' : 'QUA_HAN');
-        const sTs = vnDateToTs(v.sacDenNgay);
-        v.conHanSac = isCancelled ? true : (v.laXeDien ? (sTs !== null && sTs >= todayTs) : true);
-        v.trangThaiSac = !v.laXeDien ? 'KHONG_SAC' : (v.conHanSac ? 'CON_HAN_SAC' : 'QUA_HAN_SAC');
-      });
-    }
-
-    function mockApiCall(action, p) {
-      recomputeDemoVehicles();
-      if (action === 'loginPassword') {
-        const u = DEMO_DB.users.find(x => x.email === String(p.email || '').toLowerCase() && x.matKhau === p.password);
-        if (!u) return { ok: false, message: 'Email hoặc mật khẩu không đúng (Thử: admin@ktxhcmue.com / 123456).' };
-        DEMO_DB._activeUser = { email: u.email, hoTen: u.hoTen, vaiTro: u.vaiTro };
-        return { ok: true, token: 'DEMO_TOKEN', user: { email: u.email, hoTen: u.hoTen, vaiTro: u.vaiTro } };
-      }
-      if (action === 'requestOtp') return { ok: true, message: 'Bản xem trước: Nhập mã OTP mẫu 123456.' };
-      if (action === 'verifyOtp') {
-        if (p.otp !== '123456') return { ok: false, message: 'Mã OTP xem trước là 123456.' };
-        return { ok: true, token: 'DEMO_TOKEN', user: { email: 'admin@ktxhcmue.com', hoTen: 'Admin Hệ Thống', vaiTro: 'admin' } };
-      }
-      if (action === 'getInitialData') {
-        const rep = runDemoSyncDataSV(false);
-        const repXe = runDemoSyncDsXeCu();
-        recomputeDemoVehicles();
-        const curDemoUser = DEMO_DB._activeUser || { email: 'admin@ktxhcmue.com', hoTen: 'Admin Hệ Thống', vaiTro: 'admin' };
-        return {
-          ok: true,
-          todayStr: isoToVn(todayIso()),
-          webAppUrl: 'https://script.google.com/macros/s/AKfycbx_KTX_HCMUE_V5/exec',
-          webhookUrl: DEMO_DB.boaMeta.webhookUrl,
-          bankOpenApiMeta: { ...DEMO_DB.boaMeta },
-          user: { ...curDemoUser, canConfirmPayment: true },
-          settings: { ...DEMO_DB.settings },
-          rooms: [...DEMO_DB.rooms],
-          students: [...DEMO_DB.students],
-          vehicles: [...DEMO_DB.vehicles],
-          transactions: [...DEMO_DB.transactions],
-          paymentHistory: [...DEMO_DB.paymentHistory],
-          users: [...DEMO_DB.users],
-          mailQuota: DEMO_DB.mailQuota,
-          syncReport: rep,
-          oldVehSyncReport: repXe,
-          dataSvPreview: buildDemoDataSvPreview(),
-          dsXeCuPreview: buildDemoDsXeCuPreview()
-        };
-      }
-      if (action === 'syncFromDsXeCu') {
-        const repXe = runDemoSyncDsXeCu(Boolean(p && p.forceRealign));
-        recomputeDemoVehicles();
-        return {
-          ok: true,
-          message: repXe.summaryText,
-          oldVehSyncReport: repXe,
-          vehicles: [...DEMO_DB.vehicles],
-          dsXeCuPreview: buildDemoDsXeCuPreview()
-        };
-      }
-      if (action === 'syncFromDataSV') {
-        const rep = runDemoSyncDataSV(Boolean(p && p.restoreDeleted), Boolean(p && p.repairColumns));
-        return {
-          ok: true,
-          message: rep.summaryText,
-          syncReport: rep,
-          students: [...DEMO_DB.students],
-          vehicles: [...DEMO_DB.vehicles],
-          dataSvPreview: buildDemoDataSvPreview()
-        };
-      }
-      if (action === 'installAutoSyncTrigger') {
-        return { ok: true, message: 'Đã bật Trigger tự động đồng bộ ngầm DataSV -> DataSinhVien mỗi 10 phút.' };
-      }
-      if (action === 'saveSettings') {
-        if (p.BANKOPENAPI_API_KEY_INPUT) {
-          DEMO_DB.boaMeta.hasApiKey = true;
-          DEMO_DB.boaMeta.isSandboxKey = String(p.BANKOPENAPI_API_KEY_INPUT).startsWith('boa_test_');
-          DEMO_DB.boaMeta.maskedApiKey = String(p.BANKOPENAPI_API_KEY_INPUT).slice(0, 9) + '••••••••';
-          delete p.BANKOPENAPI_API_KEY_INPUT;
-        }
-        delete p.BANKOPENAPI_WEBHOOK_SECRET_INPUT;
-        Object.assign(DEMO_DB.settings, p);
-        return {
-          ok: true,
-          message: 'Đã lưu toàn bộ cấu hình (Link thanh toán, Quyền bấm thanh toán & BankOpenAPI.com).',
-          settings: { ...DEMO_DB.settings },
-          webhookUrl: DEMO_DB.boaMeta.webhookUrl,
-          bankOpenApiMeta: { ...DEMO_DB.boaMeta },
-          canConfirmPayment: true
-        };
-      }
-      if (action === 'saveStudent') {
-        const k = String(p.mssv).toLowerCase();
-        const idx = DEMO_DB.students.findIndex(s => s.mssv.toLowerCase() === k);
-        const rec = { ...p, gioiTinh: p.gioiTinh === 'NU' ? 'NU' : 'NAM' };
-        if (idx >= 0) DEMO_DB.students[idx] = rec; else DEMO_DB.students.push(rec);
-        DEMO_DB.knownSyncedMssv[k] = 'DA_DONG_BO';
-        return { ok: true, message: 'Đã lưu sinh viên ' + p.hoTen, students: [...DEMO_DB.students], dataSvPreview: buildDemoDataSvPreview() };
-      }
-      if (action === 'deleteStudent') {
-        const k = String(p.mssv).toLowerCase();
-        // Chỉ xóa trong DataSinhVien, KHÔNG xóa trong DEMO_DB.dataSV, đánh dấu đã xóa để không tự thêm lại
-        DEMO_DB.students = DEMO_DB.students.filter(s => s.mssv.toLowerCase() !== k);
-        DEMO_DB.knownSyncedMssv[k] = 'DA_XOA_KHOI_DATASINHVIEN';
-        return {
-          ok: true,
-          message: 'Đã xóa sinh viên ' + p.mssv + ' khỏi DataSinhVien (Giữ nguyên trong DataSV và không tự thêm lại).',
-          students: [...DEMO_DB.students],
-          dataSvPreview: buildDemoDataSvPreview()
-        };
-      }
-      if (action === 'saveRoomConfig') {
-        const ph = normRoom(p.phong);
-        if (!ph) return { ok: false, message: 'Vui lòng nhập Mã phòng.' };
-        const kh = String(p.kyHieuThe || 'T').toUpperCase() === 'S' ? 'S' : 'T';
-        const nowStr = isoToVn(todayIso()) + ' 14:10';
-        const idx = DEMO_DB.rooms.findIndex(r => normRoom(r.phong) === ph);
-        const rec = { phong: ph, kyHieuThe: kh, ghiChu: p.ghiChu || '', capNhatCuoi: nowStr };
-        if (idx >= 0) DEMO_DB.rooms[idx] = rec; else DEMO_DB.rooms.push(rec);
-        DEMO_DB.rooms.sort((a, b) => a.phong.localeCompare(b.phong, 'vi'));
-        return { ok: true, message: `Đã lưu Phòng ${ph} -> Chữ bắt đầu thẻ xe: ${kh}`, rooms: [...DEMO_DB.rooms] };
-      }
-      if (action === 'saveBatchRoomConfigs') {
-        const nowStr = isoToVn(todayIso()) + ' 14:10';
-        if (p.defaultPrefix) DEMO_DB.settings.PHONG_MAC_DINH_THE = p.defaultPrefix;
-        let added = 0, updated = 0;
-        (p.items || []).forEach(it => {
-          const ph = normRoom(it.phong);
-          if (!ph) return;
-          const kh = String(it.kyHieuThe || 'T').toUpperCase() === 'S' ? 'S' : 'T';
-          const idx = DEMO_DB.rooms.findIndex(r => normRoom(r.phong) === ph);
-          if (idx >= 0) {
-            DEMO_DB.rooms[idx].kyHieuThe = kh;
-            if (it.ghiChu) DEMO_DB.rooms[idx].ghiChu = it.ghiChu;
-            DEMO_DB.rooms[idx].capNhatCuoi = nowStr;
-            updated++;
-          } else {
-            DEMO_DB.rooms.push({ phong: ph, kyHieuThe: kh, ghiChu: it.ghiChu || '', capNhatCuoi: nowStr });
-            added++;
-          }
-        });
-        if (p.syncFromStudents) {
-          const defP = DEMO_DB.settings.PHONG_MAC_DINH_THE || 'T';
-          DEMO_DB.students.forEach(s => {
-            const ph = normRoom(s.phong);
-            if (ph && !DEMO_DB.rooms.some(r => normRoom(r.phong) === ph)) {
-              DEMO_DB.rooms.push({ phong: ph, kyHieuThe: defP, ghiChu: 'Trích xuất từ DataSinhVien', capNhatCuoi: nowStr });
-              added++;
-            }
-          });
-        }
-        DEMO_DB.rooms.sort((a, b) => a.phong.localeCompare(b.phong, 'vi'));
-        return { ok: true, message: `Đã lưu cấu hình phòng (Thêm mới ${added}, cập nhật ${updated}).`, rooms: [...DEMO_DB.rooms], settings: { ...DEMO_DB.settings } };
-      }
-      if (action === 'deleteRoomConfig') {
-        const ph = normRoom(p.phong);
-        DEMO_DB.rooms = DEMO_DB.rooms.filter(r => normRoom(r.phong) !== ph);
-        return { ok: true, message: 'Đã xóa cấu hình phòng ' + ph, rooms: [...DEMO_DB.rooms] };
-      }
-      if (action === 'saveVehicle') {
-        const cat = p.phanLoaiXe;
-        const isFree = isFreeGuestType(cat);
-        const origCard = normCard(p.origSoTheXe);
-        let card = normCard(p.soTheXe) || computeNextCardCodeClient(cat, DEMO_DB.vehicles, DEMO_DB.settings);
-        const errMsg = validateCardClient(cat, card, DEMO_DB.settings);
-        if (errMsg) return { ok: false, message: errMsg };
-
-        const editIdx = origCard ? DEMO_DB.vehicles.findIndex(v => v.trangThaiXe !== 'DA_HUY' && normCard(v.soTheXe) === origCard) : -1;
-        const uPlateInput = uniquePlateClient(p.bienSoXe);
-        const dup = DEMO_DB.vehicles.find((v, idx) => idx !== editIdx && v.trangThaiXe !== 'DA_HUY' && (normCard(v.soTheXe) === card || (uPlateInput && uniquePlateClient(v.bienSoXe) === uPlateInput)));
-        if (dup) return { ok: false, message: 'Trùng Số thẻ xe hoặc Biển số với xe đang gửi (' + dup.soTheXe + ' - ' + dup.bienSoXe + ').' };
-
-        const rec = {
-          soTheXe: card,
-          phanLoaiXe: cat,
-          mssv: p.mssv || '',
-          hoTen: p.hoTen || '',
-          phong: p.phong || '',
-          bienSoXe: (p.bienSoXe || ((isFree ? 'KHACH-' : 'XE-DIEN-') + card)).toUpperCase(),
-          tenXe: p.tenXe || '',
-          mucPhiThang: isFree ? 0 : (Number(p.mucPhiThang) || getDefaultPriceForType(cat)),
-          thuDenNgay: p.thuDenNgay || '',
-          lanNhacCuoi: editIdx >= 0 ? DEMO_DB.vehicles[editIdx].lanNhacCuoi : '',
-          trangThaiXe: 'DANG_GUI',
-          ngayHuy: '',
-          ghiChu: p.ghiChu || '',
-          laXeDien: Boolean(p.laXeDien === true || p.laXeDien === 'CO'),
-          mucPhiSacThang: Number(p.mucPhiSacThang) || 100000,
-          sacDenNgay: p.sacDenNgay || '',
-          ngayDangKy: p.ngayDangKy || (editIdx >= 0 ? DEMO_DB.vehicles[editIdx].ngayDangKy : isoToVn(todayIso()))
-        };
-        if (editIdx >= 0) DEMO_DB.vehicles[editIdx] = rec; else DEMO_DB.vehicles.push(rec);
-        recomputeDemoVehicles();
-        return { ok: true, message: 'Đã lưu Số thẻ ' + card + ' - Biển số ' + rec.bienSoXe, vehicles: [...DEMO_DB.vehicles] };
-      }
-      if (action === 'cancelVehicle') {
-        const card = normCard(p.soTheXe);
-        const veh = DEMO_DB.vehicles.find(v => v.trangThaiXe !== 'DA_HUY' && normCard(v.soTheXe) === card);
-        if (!veh) return { ok: false, message: 'Không tìm thấy xe đang gửi có thẻ ' + card };
-        veh.trangThaiXe = 'DA_HUY';
-        veh.ngayHuy = p.ngayHuy || isoToVn(todayIso());
-        const note = `[Hủy ngày ${veh.ngayHuy}${p.lyDo ? ': ' + p.lyDo : ''}]`;
-        veh.ghiChu = veh.ghiChu ? (veh.ghiChu + ' | ' + note) : note;
-        recomputeDemoVehicles();
-        return { ok: true, message: `Đã hủy xe thẻ ${card} — Ghi nhận Ngày hủy: ${veh.ngayHuy}`, vehicles: [...DEMO_DB.vehicles], dsXeCuPreview: buildDemoDsXeCuPreview() };
-      }
-      if (action === 'restoreVehicle') {
-        const card = normCard(p.soTheXe);
-        const dup = DEMO_DB.vehicles.find(v => v.trangThaiXe !== 'DA_HUY' && normCard(v.soTheXe) === card);
-        if (dup) return { ok: false, message: 'Số thẻ ' + card + ' hiện đã cấp cho xe đang gửi khác.' };
-        const veh = DEMO_DB.vehicles.find(v => v.trangThaiXe === 'DA_HUY' && normCard(v.soTheXe) === card);
-        if (!veh) return { ok: false, message: 'Không tìm thấy xe đã hủy.' };
-        veh.trangThaiXe = 'DANG_GUI';
-        veh.ngayHuy = '';
-        recomputeDemoVehicles();
-        return { ok: true, message: 'Đã khôi phục xe thẻ ' + card, vehicles: [...DEMO_DB.vehicles], dsXeCuPreview: buildDemoDsXeCuPreview() };
-      }
-      if (action === 'deleteVehicle') {
-        DEMO_DB.vehicles = DEMO_DB.vehicles.filter(v => normCard(v.soTheXe) !== normCard(p.soTheXe));
-        return { ok: true, message: 'Đã xóa dòng xe.', vehicles: [...DEMO_DB.vehicles] };
-      }
-      if (action === 'createTransaction') {
-        let loai = p.loaiDichVu === 'XE_NOI_TRU' ? (p.phanLoaiXe || 'XE_NOI_TRU_T') : p.loaiDichVu;
-        let card = normCard(p.soTheXe);
-        const uPlate = uniquePlateClient(p.bienSoXe);
-        const isParking = ['XE_NOI_TRU_T', 'XE_NOI_TRU_S', 'XE_NOI_TRU_NAM', 'XE_NOI_TRU_NU', 'XE_NGOAI_1', 'XE_NGOAI_2', 'XE_NGOAI_3', 'XE_NGOAI_4'].includes(loai);
-        let veh = DEMO_DB.vehicles.find(v => v.trangThaiXe !== 'DA_HUY' && ((card && normCard(v.soTheXe) === card) || (uPlate && uniquePlateClient(v.bienSoXe) === uPlate) || (p.mssv && v.mssv && v.mssv.toLowerCase() === String(p.mssv).toLowerCase())));
-        if (isParking) {
-          if (!card) card = (veh && veh.soTheXe) ? normCard(veh.soTheXe) : computeNextCardCodeClient(loai, DEMO_DB.vehicles, DEMO_DB.settings);
-          const err = validateCardClient(loai, card, DEMO_DB.settings);
-          if (err) return { ok: false, message: err };
-        } else if (loai === 'SAC_DIEN' && veh && !card) {
-          card = normCard(veh.soTheXe);
-        }
-
-        const sl = parseMonthQtyClient(p.soLuong, 1);
-        const dg = Math.max(0, Number(p.donGia) || 0);
-        const tt = Math.round(sl * dg);
-        let resolvedDen = p.denNgay || '';
-
-        if (isParking || loai === 'SAC_DIEN' || loai === 'TU_LANH') {
-          const maxErr = checkMaxExpiryErrorClient(loai, card, p.bienSoXe, p.mssv, resolvedDen, DEMO_DB.vehicles, DEMO_DB.students, DEMO_DB.transactions);
-          if (maxErr) return { ok: false, message: maxErr };
-        }
-        if (p.thuKemSacDien && isParking) {
-          const sacErr = checkMaxExpiryErrorClient('SAC_DIEN', card, p.bienSoXe, p.mssv, p.sacDenNgay || resolvedDen, DEMO_DB.vehicles, DEMO_DB.students, DEMO_DB.transactions);
-          if (sacErr) return { ok: false, message: sacErr };
-        }
-
-        const maGD = 'PT' + Date.now().toString().slice(-8);
-        const nowStr = isoToVn(todayIso()) + ' 09:00';
-        DEMO_DB.transactions.unshift({
-          maGD, ngayThu: nowStr, loaiDichVu: loai, cheDoThu: p.cheDoThu, kyMoTa: p.kyMoTa,
-          tuNgay: p.tuNgay || '', denNgay: resolvedDen, mssv: p.mssv, hoTen: p.hoTen, phong: p.phong,
-          email: p.email, soTheXe: card, bienSoXe: p.bienSoXe || (veh ? veh.bienSoXe : 'KHÔNG'), soLuong: sl, donGia: dg, thanhTien: tt,
-          phuongThuc: p.phuongThuc, trangThai: 'CHO_THANH_TOAN', ghiChu: p.ghiChu, nguoiThu: 'admin@ktxhcmue.com'
-        });
-        // Chỉ tạo giữ chỗ số thẻ xe nếu xe hoàn toàn mới, để trống thuDenNgay / sacDenNgay cho tới khi bấm Thanh toán!
-        if ((isParking || loai === 'SAC_DIEN') && !veh) {
-          veh = {
-            soTheXe: card, phanLoaiXe: isParking ? loai : (p.phanLoaiXe || 'XE_NOI_TRU_T'),
-            mssv: p.mssv, hoTen: p.hoTen, phong: p.phong, bienSoXe: p.bienSoXe || 'KHÔNG',
-            tenXe: '', mucPhiThang: isParking ? dg : getDefaultPriceForType('XE_NOI_TRU_T'),
-            thuDenNgay: '', lanNhacCuoi: '', trangThaiXe: 'DANG_GUI', ngayHuy: '', ghiChu: '',
-            laXeDien: Boolean(p.thuKemSacDien || loai === 'SAC_DIEN'),
-            mucPhiSacThang: Number(p.donGiaSac) || 100000, sacDenNgay: '', ngayDangKy: isoToVn(todayIso())
-          };
-          DEMO_DB.vehicles.push(veh);
-        }
-        if (p.thuKemSacDien && isParking) {
-          const slSac = parseMonthQtyClient(p.soThangSac, sl);
-          const dgSac = Math.max(0, Number(p.donGiaSac) || 100000);
-          const ttSac = Math.round(slSac * dgSac);
-          DEMO_DB.transactions.unshift({
-            maGD: maGD + 'E', ngayThu: nowStr, loaiDichVu: 'SAC_DIEN', cheDoThu: slSac > 1 ? 'NHIEU_THANG' : 'MOT_THANG',
-            kyMoTa: formatMonthsVnClient(slSac) + ' tháng sạc điện' + (p.sacTuNgay && p.sacDenNgay ? (' (' + p.sacTuNgay + ' - ' + p.sacDenNgay + ')') : ''),
-            tuNgay: p.sacTuNgay || '', denNgay: p.sacDenNgay || resolvedDen, mssv: p.mssv, hoTen: p.hoTen, phong: p.phong,
-            email: p.email, soTheXe: card, bienSoXe: p.bienSoXe || 'KHÔNG', soLuong: slSac, donGia: dgSac, thanhTien: ttSac,
-            phuongThuc: p.phuongThuc, trangThai: 'CHO_THANH_TOAN', ghiChu: 'Thu kèm phí sạc xe điện tháng', nguoiThu: 'admin@ktxhcmue.com'
-          });
-        }
-        recomputeDemoVehicles();
-        return {
-          ok: true,
-          message: 'Đã tạo phiếu thu ' + maGD + (card ? ' [Thẻ ' + card + ']' : '') + ' (Chờ thanh toán — Bấm "Thanh toán" tại mục Phiếu thu để cập nhật ngày mới).',
-          transactions: [...DEMO_DB.transactions], vehicles: [...DEMO_DB.vehicles], students: [...DEMO_DB.students]
-        };
-      }
-      if (action === 'createBatchTransactions') {
-        const items = Array.isArray(p.items) ? p.items : [];
-        if (!items.length) return { ok: false, message: 'Danh sách trống.' };
-        const advanceExistingExpiry = p.advanceExistingExpiry !== false;
-        let createdTx = 0;
-        let createdVeh = 0;
-        let totalMoney = 0;
-        const nowStr = isoToVn(todayIso()) + ' 10:00';
-        const todayVn = isoToVn(todayIso());
-
-        // Kiểm tra trước toàn bộ lô xem có xe nào Hạn mới <= Hạn cũ (đã đạt hạn tối đa học kỳ) không
-        for (let i = 0; i < items.length; i++) {
-          const it = items[i];
-          const loai = it.loaiDichVu;
-          const isParking = ['XE_NOI_TRU_T', 'XE_NOI_TRU_S', 'XE_NOI_TRU_NAM', 'XE_NOI_TRU_NU', 'XE_NGOAI_1', 'XE_NGOAI_2', 'XE_NGOAI_3', 'XE_NGOAI_4'].includes(loai);
-          const card = normCard(it.soTheXe);
-          const uPlate = uniquePlateClient(it.bienSoXe);
-          const sl = parseMonthQtyClient(it.soLuong, 1);
-          const veh = DEMO_DB.vehicles.find(v => v.trangThaiXe !== 'DA_HUY' && ((card && normCard(v.soTheXe) === card) || (uPlate && uniquePlateClient(v.bienSoXe) === uPlate)));
-          const oldEnd = veh ? (loai === 'SAC_DIEN' ? veh.sacDenNgay : veh.thuDenNgay) : '';
-          let targetDen = it.denNgay || '';
-          if (!targetDen) {
-            targetDen = oldEnd
-              ? (advanceExistingExpiry ? addCalendarMonthsVnClient(oldEnd, sl) : oldEnd)
-              : addCalendarMonthsVnClient(it.ngayDangKy || (veh ? veh.ngayDangKy : '') || todayVn, sl);
-          }
-          it._resolvedDenVn = targetDen;
-          const maxErr = checkMaxExpiryErrorClient(loai, card || (veh ? veh.soTheXe : ''), it.bienSoXe, it.mssv, targetDen, DEMO_DB.vehicles, DEMO_DB.students, DEMO_DB.transactions);
-          if (maxErr) return { ok: false, message: `Dòng #${i + 1} (${card || it.mssv || ''}): ${maxErr}` };
-        }
-
-        for (let i = 0; i < items.length; i++) {
-          const it = items[i];
-          const loai = it.loaiDichVu;
-          const isParking = ['XE_NOI_TRU_T', 'XE_NOI_TRU_S', 'XE_NOI_TRU_NAM', 'XE_NOI_TRU_NU', 'XE_NGOAI_1', 'XE_NGOAI_2', 'XE_NGOAI_3', 'XE_NGOAI_4'].includes(loai);
-          let card = normCard(it.soTheXe);
-          const cat = isParking ? loai : (it.phanLoaiXe || 'XE_NOI_TRU_T');
-          if (!card) card = computeNextCardCodeClient(cat, DEMO_DB.vehicles, DEMO_DB.settings);
-          if (isParking) {
-            const err = validateCardClient(cat, card, DEMO_DB.settings);
-            if (err) return { ok: false, message: `Dòng #${i + 1}: ${err}` };
-          }
-          const bienSo = (it.bienSoXe || 'KHÔNG').toUpperCase();
-          const uPlate = uniquePlateClient(bienSo);
-          const sl = parseMonthQtyClient(it.soLuong, 1);
-          const dg = Math.max(0, Number(it.donGia) || 0);
-          const tt = Math.round(sl * dg);
-          totalMoney += tt;
-          const maGD = 'PTB' + Date.now().toString().slice(-6) + String(i + 1).padStart(2, '0');
-          const tuVn = it.tuNgay || '';
-          const denVn = it._resolvedDenVn || it.denNgay || '';
-          const slTxt = formatMonthsVnClient(sl);
-          const rangeSuffix = (tuVn && denVn) ? ` (${tuVn} - ${denVn})` : (denVn ? ` (Đến ${denVn})` : '');
-          DEMO_DB.transactions.unshift({
-            maGD, ngayThu: nowStr, loaiDichVu: loai, cheDoThu: it.cheDoThu || 'MOT_THANG',
-            kyMoTa: it.kyMoTa || `${slTxt} tháng${rangeSuffix}`,
-            tuNgay: tuVn, denNgay: denVn, mssv: it.mssv || '', hoTen: it.hoTen || '',
-            phong: it.phong || '', email: it.email || '', soTheXe: card, bienSoXe: bienSo,
-            soLuong: sl, donGia: dg, thanhTien: tt, phuongThuc: p.phuongThuc || 'CHUYEN_KHOAN',
-            trangThai: 'CHO_THANH_TOAN', ghiChu: p.ghiChuChung || 'Lập phiếu hàng loạt', nguoiThu: 'admin@ktxhcmue.com'
-          });
-          createdTx++;
-          let veh = DEMO_DB.vehicles.find(v => v.trangThaiXe !== 'DA_HUY' && ((card && normCard(v.soTheXe) === card) || (uPlate && uniquePlateClient(v.bienSoXe) === uPlate)));
-          if (!veh) {
-            veh = {
-              soTheXe: card, phanLoaiXe: cat,
-              mssv: it.mssv || '', hoTen: it.hoTen || '', phong: it.phong || '',
-              bienSoXe: bienSo, ngayHuy: '', tenXe: it.tenXe || '', mucPhiThang: isParking ? dg : getDefaultPriceForType(cat),
-              thuDenNgay: '', lanNhacCuoi: '', trangThaiXe: 'DANG_GUI',
-              ghiChu: '', laXeDien: Boolean(it.laXeDien || it.thuKemSacDien || loai === 'SAC_DIEN'),
-              mucPhiSacThang: Number(it.donGiaSac) || 100000, sacDenNgay: '',
-              ngayDangKy: it.ngayDangKy || todayVn
-            };
-            DEMO_DB.vehicles.push(veh);
-            createdVeh++;
-          } else if (it.ngayDangKy && (!veh.ngayDangKy || it.updateNgayDangKy)) {
-            veh.ngayDangKy = it.ngayDangKy;
-          }
-          if (isParking && it.thuKemSacDien) {
-            const slSac = parseMonthQtyClient(it.soThangSac, sl);
-            const dgSac = Math.max(0, Number(it.donGiaSac) || Number(DEMO_DB.settings.GIA_SAC_DIEN || 100000));
-            const ttSac = Math.round(slSac * dgSac);
-            totalMoney += ttSac;
-            const sacDenVn = it.sacDenNgay || denVn;
-            DEMO_DB.transactions.unshift({
-              maGD: maGD + 'E', ngayThu: nowStr, loaiDichVu: 'SAC_DIEN', cheDoThu: slSac > 1 ? 'NHIEU_THANG' : 'MOT_THANG',
-              kyMoTa: `${formatMonthsVnClient(slSac)} tháng sạc điện${sacDenVn ? ` (Đến ${sacDenVn})` : ''}`,
-              tuNgay: it.sacTuNgay || tuVn, denNgay: sacDenVn, mssv: it.mssv || '', hoTen: it.hoTen || '',
-              phong: it.phong || '', email: it.email || '', soTheXe: card, bienSoXe: bienSo,
-              soLuong: slSac, donGia: dgSac, thanhTien: ttSac, phuongThuc: p.phuongThuc || 'CHUYEN_KHOAN',
-              trangThai: 'CHO_THANH_TOAN', ghiChu: (p.ghiChuChung || 'Lập phiếu hàng loạt') + ' (Kèm sạc xe điện)', nguoiThu: 'admin@ktxhcmue.com'
-            });
-            createdTx++;
-          }
-        }
-        recomputeDemoVehicles();
-        return {
-          ok: true,
-          message: `Đã tạo ${createdTx} phiếu thu ở trạng thái Chờ thanh toán — Tổng tiền: ${totalMoney.toLocaleString('vi-VN')} VNĐ. Khi khách thanh toán xong, hãy tích chọn Thanh toán tại mục Phiếu thu để cập nhật hạn mới.`,
-          transactions: [...DEMO_DB.transactions],
-          vehicles: [...DEMO_DB.vehicles],
-          students: [...DEMO_DB.students]
-        };
-      }
-      if (action === 'confirmTransactionsPayment') {
-        const ids = Array.isArray(p.maGDs) ? p.maGDs : (p.maGD ? [p.maGD] : []);
-        const idSet = new Set(ids);
-        let paidCount = 0;
-        let totalPaid = 0;
-        const nowStr = isoToVn(todayIso()) + ' 16:05';
-        const todayVn = isoToVn(todayIso());
-
-        // Duyệt từ cũ đến mới để nâng hạn tuần tự chính xác
-        for (let i = DEMO_DB.transactions.length - 1; i >= 0; i--) {
-          const t = DEMO_DB.transactions[i];
-          if (!idSet.has(t.maGD) || t.trangThai !== 'CHO_THANH_TOAN') continue;
-          const isParking = ['XE_NOI_TRU_T', 'XE_NOI_TRU_S', 'XE_NOI_TRU_NAM', 'XE_NOI_TRU_NU', 'XE_NGOAI_1', 'XE_NGOAI_2', 'XE_NGOAI_3', 'XE_NGOAI_4'].includes(t.loaiDichVu);
-          const card = normCard(t.soTheXe);
-          const uPlate = uniquePlateClient(t.bienSoXe);
-          const sl = parseMonthQtyClient(t.soLuong, 1);
-
-          if (isParking || t.loaiDichVu === 'SAC_DIEN') {
-            const veh = DEMO_DB.vehicles.find(v => v.trangThaiXe !== 'DA_HUY' && ((card && normCard(v.soTheXe) === card) || (uPlate && uniquePlateClient(v.bienSoXe) === uPlate)));
-            if (veh) {
-              if (isParking && !isFreeGuestType(veh.phanLoaiXe)) {
-                if (!t.denNgay) t.denNgay = veh.thuDenNgay ? addCalendarMonthsVnClient(veh.thuDenNgay, sl) : addCalendarMonthsVnClient(veh.ngayDangKy || todayVn, sl);
-                const curTs = vnDateToTs(veh.thuDenNgay);
-                const newTs = vnDateToTs(t.denNgay);
-                if (newTs !== null && (curTs === null || newTs > curTs)) veh.thuDenNgay = t.denNgay;
-              } else if (t.loaiDichVu === 'SAC_DIEN') {
-                veh.laXeDien = true;
-                if (!t.denNgay) t.denNgay = veh.sacDenNgay ? addCalendarMonthsVnClient(veh.sacDenNgay, sl) : addCalendarMonthsVnClient(todayVn, sl);
-                const curSacTs = vnDateToTs(veh.sacDenNgay);
-                const newSacTs = vnDateToTs(t.denNgay);
-                if (newSacTs !== null && (curSacTs === null || newSacTs > curSacTs)) veh.sacDenNgay = t.denNgay;
-              }
-            }
-          } else if (t.loaiDichVu === 'TU_LANH') {
-            const sv = DEMO_DB.students.find(s => t.mssv && s.mssv.toLowerCase() === t.mssv.toLowerCase());
-            if (sv) {
-              if (!t.denNgay) t.denNgay = sv.hanTuLanh ? addCalendarMonthsVnClient(sv.hanTuLanh, sl) : addCalendarMonthsVnClient(todayVn, sl);
-              sv.hanTuLanh = t.denNgay;
-            }
-          }
-
-          const actor = p._autoBoa
-            ? { email: 'webhook@bankopenapi.com', display: 'BankOpenAPI (Gạch nợ tự động)', kenh: 'BANKOPENAPI_WEBHOOK', ref: 'BankOpenAPI ' + (t.boaCode || 'TT9K4W2P') }
-            : {
-                email: (DEMO_DB._activeUser && DEMO_DB._activeUser.email) || 'admin@ktxhcmue.com',
-                display: ((DEMO_DB._activeUser && DEMO_DB._activeUser.hoTen) || 'Admin Hệ Thống') + ' (' + ((DEMO_DB._activeUser && DEMO_DB._activeUser.email) || 'admin@ktxhcmue.com') + ')',
-                kenh: 'THU_CONG',
-                ref: 'User bấm thanh toán'
-              };
-
-          t.trangThai = 'DA_THU';
-          t.ngayThanhToan = nowStr;
-          t.nguoiBamThanhToan = actor.display;
-          t.ghiChu = (t.ghiChu ? t.ghiChu + ' ' : '') + `[Đã TT ${nowStr} bởi ${actor.display}]`;
-          paidCount++;
-          totalPaid += Number(t.thanhTien) || 0;
-
-          DEMO_DB.paymentHistory.unshift({
-            maLichSu: 'LSTT' + Date.now().toString().slice(-6) + paidCount,
-            thoiGianThanhToan: nowStr,
-            maGD: t.maGD,
-            loaiDichVu: t.loaiDichVu,
-            soTheXe: t.soTheXe || '',
-            bienSoXe: t.bienSoXe || '',
-            mssv: t.mssv || '',
-            hoTen: t.hoTen || '',
-            phong: t.phong || '',
-            soTien: Number(t.thanhTien) || 0,
-            hanCu: t.tuNgay || '(Hạn trước)',
-            hanMoi: t.denNgay || '-',
-            kenhGachNo: actor.kenh,
-            emailNguoiBam: actor.email,
-            tenNguoiBamThanhToan: actor.display,
-            maThamChieuNH: actor.ref
-          });
-        }
-        if (!paidCount) return { ok: false, message: 'Các phiếu đã chọn đều đã được thanh toán trước đó.' };
-        recomputeDemoVehicles();
-        return {
-          ok: true,
-          paidCount,
-          message: `Đã xác nhận thanh toán ${paidCount} phiếu thu (${totalPaid.toLocaleString('vi-VN')} VNĐ) và cập nhật ngày hạn mới thành công!`,
-          transactions: [...DEMO_DB.transactions],
-          paymentHistory: [...DEMO_DB.paymentHistory],
-          vehicles: [...DEMO_DB.vehicles],
-          students: [...DEMO_DB.students]
-        };
-      }
-      if (action === 'sendPaymentRequestEmails') {
-        const ids = Array.isArray(p.maGDs) ? p.maGDs : [];
-        const nowStr = isoToVn(todayIso()) + ' 16:35';
-        let sent = 0;
-        DEMO_DB.transactions.forEach(t => {
-          if (ids.includes(t.maGD) && t.trangThai === 'CHO_THANH_TOAN') {
-            t.lanGuiMailTT = nowStr;
-            sent++;
-          }
-        });
-        return {
-          ok: true,
-          sentCount: sent,
-          message: `Đã gửi ${sent} email đề nghị thanh toán kèm đường link thanh toán (${DEMO_DB.settings.LINK_THANH_TOAN || 'Web App QR'}).`,
-          transactions: [...DEMO_DB.transactions],
-          mailQuota: Math.max(0, --DEMO_DB.mailQuota)
-        };
-      }
-      if (action === 'publicLookupInvoices') {
-        const qRaw = String((p && p.query) || '').trim();
-        if (!qRaw) return { ok: false, message: 'Vui lòng nhập MSSV, Số thẻ xe hoặc Mã phiếu thu.' };
-        const qLow = qRaw.toLowerCase();
-        const qCard = normCard(qRaw);
-        const qPlate = uniquePlateClient(qRaw);
-        const unpaid = [];
-        const paidRecent = [];
-        DEMO_DB.transactions.forEach(t => {
-          const hit = (t.maGD && t.maGD.toLowerCase() === qLow) ||
-            (t.mssv && t.mssv.toLowerCase() === qLow) ||
-            (qCard && normCard(t.soTheXe) === qCard) ||
-            (qPlate && uniquePlateClient(t.bienSoXe) === qPlate);
-          if (!hit) return;
-          const item = {
-            maGD: t.maGD, ngayLap: t.ngayThu, loaiDichVu: t.loaiDichVu,
-            tenDichVu: SERVICE_NAMES[t.loaiDichVu] || t.loaiDichVu,
-            kyMoTa: t.kyMoTa, hanMoi: t.denNgay || '-', mssv: t.mssv, hoTen: t.hoTen,
-            phong: t.phong, soTheXe: t.soTheXe, bienSoXe: t.bienSoXe,
-            soLuong: t.soLuong, thanhTien: t.thanhTien, trangThai: t.trangThai,
-            ngayThanhToan: t.ngayThanhToan || ''
-          };
-          if (t.trangThai === 'CHO_THANH_TOAN') unpaid.push(item);
-          else if (paidRecent.length < 5) paidRecent.push(item);
-        });
-        if (!unpaid.length && !paidRecent.length) {
-          return { ok: false, message: `Không tìm thấy hóa đơn khớp với "${qRaw}".` };
-        }
-        return {
-          ok: true,
-          unpaidInvoices: unpaid,
-          recentPaidInvoices: paidRecent,
-          message: unpaid.length ? `Tìm thấy ${unpaid.length} hóa đơn chưa thanh toán.` : 'Tất cả hóa đơn của bạn đã được thanh toán!'
-        };
-      }
-      if (action === 'publicGetInvoiceQr') {
-        const maGD = String((p && p.maGD) || '').trim();
-        const t = DEMO_DB.transactions.find(x => x.maGD.toUpperCase() === maGD.toUpperCase());
-        if (!t) return { ok: false, message: 'Không tìm thấy hóa đơn ' + maGD };
-        if (t.trangThai !== 'CHO_THANH_TOAN') {
-          return { ok: true, alreadyPaid: true, maGD: t.maGD, hanMoi: t.denNgay, message: 'Hóa đơn đã được thanh toán!' };
-        }
-        const boaOn = DEMO_DB.settings.BANKOPENAPI_ENABLED === 'CO';
-        if (!t.boaCode) t.boaCode = 'TT' + t.maGD.slice(-6).toUpperCase();
-        if (!t.boaPrId) t.boaPrId = 'pr_demo_' + t.maGD;
-        const content = boaOn ? t.boaCode : ('KTX ' + t.maGD).slice(0, 25);
-        const bankBin = DEMO_DB.settings.NGAN_HANG_BIN || '970403';
-        const bankAcc = DEMO_DB.settings.NGAN_HANG_STK || '060123456789';
-        const qrPayload = buildEmvVietQrClient(bankBin, bankAcc, t.thanhTien, content);
-        return {
-          ok: true,
-          alreadyPaid: false,
-          provider: boaOn ? 'BANKOPENAPI' : 'VIETQR_DIRECT',
-          isSandbox: true,
-          boaPrId: t.boaPrId,
-          maGD: t.maGD,
-          hoTen: t.hoTen,
-          mssv: t.mssv,
-          phong: t.phong,
-          soTheXe: t.soTheXe,
-          bienSoXe: t.bienSoXe,
-          tenDichVu: SERVICE_NAMES[t.loaiDichVu] || t.loaiDichVu,
-          hanMoi: t.denNgay || '-',
-          bankName: DEMO_DB.settings.NGAN_HANG_TEN || 'Sacombank',
-          bankBin,
-          accountNumber: bankAcc,
-          accountName: DEMO_DB.settings.NGAN_HANG_CHU_TK || 'KY TUC XA DH SU PHAM TPHCM',
-          amount: Number(t.thanhTien) || 0,
-          transferContent: content,
-          qrPayload,
-          hostedUrl: ''
-        };
-      }
-      if (action === 'publicCheckInvoicePaid') {
-        const maGD = String((p && p.maGD) || '').trim();
-        const t = DEMO_DB.transactions.find(x => x.maGD.toUpperCase() === maGD.toUpperCase());
-        if (!t) return { ok: false, paid: false };
-        const paid = t.trangThai !== 'CHO_THANH_TOAN';
-        return {
-          ok: true,
-          paid,
-          maGD: t.maGD,
-          hanMoi: t.denNgay,
-          message: paid ? `Đã thanh toán & gạch nợ thành công! Hạn mới: ${t.denNgay}` : 'Đang chờ nhận giao dịch chuyển khoản từ ngân hàng...'
-        };
-      }
-      if (action === 'syncBankOpenApiPayments') {
-        return {
-          ok: true,
-          paidCount: 0,
-          message: 'Đã đối soát BankOpenAPI.com (Bản xem trước: Bấm nút "🧪 Giả lập khách chuyển khoản BankOpenAPI" ngay trên khung mã QR để test tự động gạch nợ!).',
-          transactions: [...DEMO_DB.transactions],
-          paymentHistory: [...DEMO_DB.paymentHistory],
-          vehicles: [...DEMO_DB.vehicles],
-          students: [...DEMO_DB.students]
-        };
-      }
-      if (action === 'testBankOpenApiConnection') {
-        return {
-          ok: true,
-          bankAccounts: [{ id: 'ba_demo_sacombank_ktx', label: 'Sacombank •••• 6789 (KTX HCMUE)', bank: { bin: '970403', name: 'Sacombank' }, accountNumber: '060123456789' }],
-          message: 'Kết nối BankOpenAPI Sandbox mẫu thành công (1 tài khoản Sacombank liên kết).'
-        };
-      }
-      if (action === 'simulateBankOpenApiSandboxPay') {
-        return mockApiCall('confirmTransactionsPayment', { maGDs: [p.maGD], _autoBoa: true });
-      }
-      if (action === 'deleteTransaction') {
-        const target = DEMO_DB.transactions.find(t => t.maGD === p.maGD);
-        DEMO_DB.transactions = DEMO_DB.transactions.filter(t => t.maGD !== p.maGD);
-        if (target && target.trangThai !== 'CHO_THANH_TOAN' && target.soTheXe) {
-          const card = normCard(target.soTheXe);
-          const veh = DEMO_DB.vehicles.find(v => v.trangThaiXe !== 'DA_HUY' && normCard(v.soTheXe) === card);
-          if (veh) {
-            const isParking = ['XE_NOI_TRU_T', 'XE_NOI_TRU_S', 'XE_NOI_TRU_NAM', 'XE_NOI_TRU_NU', 'XE_NGOAI_1', 'XE_NGOAI_2', 'XE_NGOAI_3', 'XE_NGOAI_4'].includes(target.loaiDichVu);
-            if (isParking) {
-              let maxTs = null, maxStr = '';
-              DEMO_DB.transactions.forEach(t => {
-                if (t.trangThai !== 'CHO_THANH_TOAN' && normCard(t.soTheXe) === card && ['XE_NOI_TRU_T', 'XE_NOI_TRU_S', 'XE_NOI_TRU_NAM', 'XE_NOI_TRU_NU', 'XE_NGOAI_1', 'XE_NGOAI_2', 'XE_NGOAI_3', 'XE_NGOAI_4'].includes(t.loaiDichVu)) {
-                  const ts = vnDateToTs(t.denNgay);
-                  if (ts !== null && (maxTs === null || ts > maxTs)) { maxTs = ts; maxStr = t.denNgay; }
-                }
-              });
-              veh.thuDenNgay = maxStr;
-            }
-          }
-        }
-        recomputeDemoVehicles();
-        return { ok: true, message: 'Đã xóa phiếu thu ' + p.maGD, transactions: [...DEMO_DB.transactions], vehicles: [...DEMO_DB.vehicles] };
-      }
-      if (action === 'sendParkingReminders') {
-        const nowStr = isoToVn(todayIso()) + ' 09:30';
-        DEMO_DB.vehicles.forEach(v => { if (v.trangThaiXe !== 'DA_HUY' && (p.vehicleIds || []).includes(v.soTheXe)) v.lanNhacCuoi = nowStr; });
-        return { ok: true, message: 'Đã gửi ' + (p.vehicleIds || []).length + ' email nhắc phí.', vehicles: [...DEMO_DB.vehicles], mailQuota: --DEMO_DB.mailQuota };
-      }
-      if (action === 'saveUser') {
-        const idx = DEMO_DB.users.findIndex(u => u.email === p.email.toLowerCase());
-        const rec = { email: p.email.toLowerCase(), hoTen: p.hoTen, vaiTro: p.vaiTro, matKhau: p.matKhau || '123456', trangThai: p.trangThai, ngayTao: isoToVn(todayIso()) };
-        if (idx >= 0) DEMO_DB.users[idx] = rec; else DEMO_DB.users.push(rec);
-        return { ok: true, message: 'Đã lưu tài khoản ' + p.email, users: [...DEMO_DB.users] };
-      }
-      if (action === 'deleteUser') {
-        DEMO_DB.users = DEMO_DB.users.filter(u => u.email !== p.email);
-        return { ok: true, message: 'Đã xóa tài khoản ' + p.email, users: [...DEMO_DB.users] };
-      }
-      return { ok: false, message: 'Chưa hỗ trợ action: ' + action };
-    }
-
     async function apiCall(action, payload = {}) {
-      if (isGasEnv()) {
-        return new Promise((resolve, reject) => {
-          google.script.run
-            .withSuccessHandler(res => resolve(res))
-            .withFailureHandler(err => reject(err))
-            .callApi({ action, payload, token: STATE.token });
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 45000) : null;
+      try {
+        const resp = await fetch('/api', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'KTX-HCMUE-Web'
+          },
+          body: JSON.stringify({ action, payload, token: STATE.token }),
+          signal: controller ? controller.signal : undefined
         });
-      }
-
-      const remoteGasUrl = getGasApiUrl();
-      if (remoteGasUrl) {
-        const timeoutMs = (window.KTX_CONFIG && Number(window.KTX_CONFIG.REQUEST_TIMEOUT_MS)) || 45000;
-        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+        if (timer) clearTimeout(timer);
+        const rawText = await resp.text();
+        let parsed;
         try {
-          const resp = await fetch(remoteGasUrl, {
-            method: 'POST',
-            mode: 'cors',
-            redirect: 'follow',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ action, payload, token: STATE.token }),
-            signal: controller ? controller.signal : undefined
-          });
-          if (timer) clearTimeout(timer);
-          const rawText = await resp.text();
-          let parsed;
-          try {
-            parsed = JSON.parse(rawText);
-          } catch (parseErr) {
-            throw new Error('Phản hồi từ Google Apps Script không phải JSON. Hãy kiểm tra bản triển khai Web App đã đặt "Ai có quyền truy cập: Bất kỳ ai (Anyone)" và dùng đúng link /exec.');
-          }
-          return parsed;
-        } catch (err) {
-          if (timer) clearTimeout(timer);
-          if (err && err.name === 'AbortError') {
-            throw new Error('Yêu cầu tới Google Apps Script quá thời gian chờ (45 giây). Vui lòng thử lại.');
-          }
-          throw err;
+          parsed = JSON.parse(rawText);
+        } catch (parseErr) {
+          throw new Error('Cổng bảo mật /api không phản hồi JSON hợp lệ. Hãy kiểm tra biến môi trường GAS_API_URL và GATEWAY_SECRET trên Cloudflare Pages.');
         }
+        return parsed;
+      } catch (err) {
+        if (timer) clearTimeout(timer);
+        if (err && err.name === 'AbortError') {
+          throw new Error('Kết nối tới máy chủ quá thời gian chờ (45 giây). Vui lòng thử lại.');
+        }
+        throw err;
       }
-
-      return Promise.resolve(mockApiCall(action, payload));
-    }
-
-    function quickDemoLogin() {
-      document.getElementById('loginEmail').value = 'admin@ktxhcmue.com';
-      document.getElementById('loginPass').value = '123456';
-      doLoginPassword();
     }
 
     /* ================= TIỆN ÍCH NGÀY THÁNG & CHUẨN HÓA DẢI THẺ T001-T399 / S001-S999 / T401-T599 ================= */
@@ -1503,6 +642,7 @@ window.KTX_CONFIG = window.KTX_CONFIG || {
       if (!res.ok) return showToast(res.message);
       STATE.token = res.token;
       safeStorageSet(TOKEN_KEY, res.token);
+      resetIdleWatchdog();
       await refreshAllData();
     }
 
@@ -1520,14 +660,23 @@ window.KTX_CONFIG = window.KTX_CONFIG || {
       if (!res.ok) return showToast(res.message);
       STATE.token = res.token;
       safeStorageSet(TOKEN_KEY, res.token);
+      resetIdleWatchdog();
       await refreshAllData();
     }
 
-    function logout() {
-      STATE.token = '';
+    async function logout(skipServerCall = false) {
+      const oldTok = STATE.token;
+      if (_idleTimer) clearTimeout(_idleTimer);
       safeStorageRemove(TOKEN_KEY);
       document.getElementById('mainApp').classList.add('hidden');
       document.getElementById('loginScreen').classList.remove('hidden');
+      if (oldTok && !skipServerCall) {
+        try {
+          await apiCall('logoutSession', {});
+        } catch (e) {}
+      }
+      STATE.token = '';
+      STATE.user = null;
     }
 
     async function refreshAllData(silent = false) {
@@ -1550,6 +699,8 @@ window.KTX_CONFIG = window.KTX_CONFIG || {
         STATE.webAppUrl = res.webAppUrl || '';
         STATE.webhookUrl = res.webhookUrl || '';
         STATE.bankOpenApiMeta = res.bankOpenApiMeta || {};
+        STATE.securityMeta = res.securityMeta || null;
+        STATE.securityAuditLogs = res.securityAuditLogs || [];
         STATE.users = res.users || [];
         STATE.mailQuota = res.mailQuota || 0;
         STATE.syncReport = res.syncReport || null;
@@ -1596,7 +747,7 @@ window.KTX_CONFIG = window.KTX_CONFIG || {
 
       document.getElementById('navRooms').classList.toggle('hidden', isLimitedStaff);
       document.getElementById('navReport').classList.toggle('hidden', role === 'nhan_vien');
-      document.getElementById('navSettings').classList.toggle('hidden', !(isAdmin || isKeToan));
+      document.getElementById('navSettings').classList.toggle('hidden', !isAdmin);
       document.getElementById('navUsers').classList.toggle('hidden', !isAdmin);
 
       document.getElementById('btnAddVehicle').classList.toggle('hidden', isLimitedStaff);
@@ -2945,103 +2096,6 @@ window.KTX_CONFIG = window.KTX_CONFIG || {
       return getRoomCardCategory(phong);
     }
 
-    function runDemoSyncDsXeCu(forceRealign = false) {
-      let addedCount = 0;
-      let updatedCount = 0;
-      let skippedCancelledCount = 0;
-      (DEMO_DB.dsXeCu || []).forEach(src => {
-        const c = normCard(src.soTheXe);
-        const p = uniquePlateClient(src.bienSoXe);
-        const cat = inferCatFromCardAndRoomClient(c, src.phong);
-        const unitFee = getDefaultPriceForType(cat);
-
-        const activeHit = DEMO_DB.vehicles.find(v => v.trangThaiXe !== 'DA_HUY' && ((c && normCard(v.soTheXe) === c) || (p && uniquePlateClient(v.bienSoXe) === p)));
-        if (activeHit) {
-          if (forceRealign) {
-            if (c) activeHit.soTheXe = c;
-            activeHit.phanLoaiXe = cat;
-            activeHit.mssv = src.mssv || '';
-            activeHit.hoTen = src.hoTen || activeHit.hoTen;
-            activeHit.phong = src.phong || ''; // Ai không có bỏ trống
-            if (src.bienSoXe) activeHit.bienSoXe = src.bienSoXe;
-            activeHit.tenXe = src.tenXe || '';
-            activeHit.mucPhiThang = unitFee;
-            activeHit.ngayDangKy = src.ngayDangKy || activeHit.ngayDangKy;
-            updatedCount++;
-          } else if (src.ngayDangKy && !activeHit.ngayDangKy) {
-            activeHit.ngayDangKy = src.ngayDangKy;
-            updatedCount++;
-          }
-          return;
-        }
-
-        const cancelledHit = DEMO_DB.vehicles.find(v => v.trangThaiXe === 'DA_HUY' && ((c && normCard(v.soTheXe) === c) || (p && normPlate(v.bienSoXe) === p)));
-        if (cancelledHit) {
-          skippedCancelledCount++;
-          return;
-        }
-
-        const card = c || computeNextCardCodeClient(cat, DEMO_DB.vehicles, DEMO_DB.settings);
-        DEMO_DB.vehicles.push({
-          soTheXe: card,
-          phanLoaiXe: cat,
-          mssv: src.mssv || '',
-          hoTen: src.hoTen || '',
-          phong: src.phong || '', // Cột A DS Xe Cũ -> Cột E DataXe (ai không có bỏ trống)
-          bienSoXe: (src.bienSoXe || '').toUpperCase(),
-          tenXe: src.tenXe || '',
-          mucPhiThang: unitFee,   // Mức phí lấy theo đơn giá
-          thuDenNgay: '',         // Cột I để Admin điền tay
-          lanNhacCuoi: '',
-          trangThaiXe: 'DANG_GUI',
-          ngayHuy: '',
-          ghiChu: '',             // Cột M để Admin điền tay
-          laXeDien: false,
-          mucPhiSacThang: 0,
-          sacDenNgay: '',
-          ngayDangKy: src.ngayDangKy || '' // Cột M DS Xe Cũ -> Cột Q DataXe
-        });
-        addedCount++;
-      });
-
-      const nowStr = isoToVn(todayIso()) + ' 14:58';
-      return {
-        hasDsXeCu: true,
-        oldTotal: (DEMO_DB.dsXeCu || []).length,
-        addedCount,
-        updatedCount,
-        skippedCancelledCount,
-        lastSyncAt: nowStr,
-        summaryText: `Đồng bộ DS Xe Cũ -> DataXe: Bổ sung mới ${addedCount} xe` +
-          (updatedCount ? `, chuẩn hóa cột ${updatedCount} xe` : '') +
-          (skippedCancelledCount ? ` (Bỏ qua ${skippedCancelledCount} xe Admin đã hủy)` : '') + '.'
-      };
-    }
-
-    function buildDemoDsXeCuPreview() {
-      return (DEMO_DB.dsXeCu || []).map((r, idx) => {
-        const c = normCard(r.soTheXe);
-        const p = normPlate(r.bienSoXe);
-        const cat = inferCatFromCardAndRoomClient(c, r.phong);
-        const activeHit = DEMO_DB.vehicles.find(v => v.trangThaiXe !== 'DA_HUY' && ((c && normCard(v.soTheXe) === c) || (p && normPlate(v.bienSoXe) === p)));
-        const cancelledHit = !activeHit ? DEMO_DB.vehicles.find(v => v.trangThaiXe === 'DA_HUY' && ((c && normCard(v.soTheXe) === c) || (p && normPlate(v.bienSoXe) === p))) : null;
-        return {
-          rowNum: idx + 2,
-          phong: r.phong || '',
-          hoTen: r.hoTen || '',
-          mssv: r.mssv || '',
-          soTheXe: c,
-          bienSoXe: r.bienSoXe || '',
-          tenXe: r.tenXe || '',
-          mucPhiThang: getDefaultPriceForType(cat),
-          ngayDangKy: r.ngayDangKy || '',
-          phanLoaiXe: cat,
-          syncState: activeHit ? 'ACTIVE_IN_DATAXE' : (cancelledHit ? 'CANCELLED_BY_ADMIN' : 'NEW_TO_SYNC'),
-          ngayHuy: cancelledHit ? cancelledHit.ngayHuy : ''
-        };
-      });
-    }
-
     function renderDsXeCuSyncBanner() {
       const rep = STATE.oldVehSyncReport;
       if (!rep) return;
@@ -3069,7 +2123,7 @@ window.KTX_CONFIG = window.KTX_CONFIG || {
     }
 
     function openDsXeCuModal() {
-      document.getElementById('demoDsXeCuSimBox').classList.toggle('hidden', isGasEnv());
+      const simXeBox = document.getElementById('demoDsXeCuSimBox'); if (simXeBox) simXeBox.classList.toggle('hidden', isGasEnv() || isSameOriginGatewayEnv());
       renderDsXeCuModalTable();
       document.getElementById('dsXeCuModal').classList.add('show');
     }
@@ -3105,33 +2159,6 @@ window.KTX_CONFIG = window.KTX_CONFIG || {
           </tr>
         `;
       }).join('');
-    }
-
-    async function demoAddDsXeCuRow() {
-      if (isGasEnv()) return;
-      const card = normCard(document.getElementById('simOldCard').value);
-      const plate = document.getElementById('simOldPlate').value.trim().toUpperCase();
-      const name = document.getElementById('simOldName').value.trim() || 'Học viên Tiếng Anh';
-      const room = document.getElementById('simOldRoom').value.trim(); // Không tự điền nếu bỏ trống!
-      if (!card && !plate) return showToast('Nhập Số thẻ (VD: AV003, TA002) hoặc Biển số xe.');
-      DEMO_DB.dsXeCu.push({
-        phong: room,
-        hoTen: name,
-        mssv: '',
-        soTheXe: card,
-        bienSoXe: plate,
-        tenXe: 'Honda Vision',
-        ngayDangKy: isoToVn(todayIso())
-      });
-      ['simOldCard', 'simOldPlate', 'simOldName', 'simOldRoom'].forEach(id => { document.getElementById(id).value = ''; });
-      await runSyncDsXeCuNow(false);
-    }
-
-    async function demoClearDsXeCu() {
-      if (isGasEnv()) return;
-      DEMO_DB.dsXeCu = [];
-      await runSyncDsXeCuNow();
-      showToast('Đã xóa sạch DS Xe Cũ — Kiểm tra tab DataXe: toàn bộ xe vẫn được giữ nguyên 100%!');
     }
 
     /* ================= TAB 3: DATA SINH VIÊN ================= */
@@ -3347,16 +2374,9 @@ window.KTX_CONFIG = window.KTX_CONFIG || {
       });
       const whEl = document.getElementById('uiBoaWebhookUrl');
       if (whEl) {
-        const gasExecBase = getGasApiUrl() || STATE.webAppUrl || '';
-        if (STATE.webhookUrl && STATE.webhookUrl.indexOf('http') === 0) {
-          whEl.value = STATE.webhookUrl;
-        } else if (gasExecBase) {
-          const tokMatch = (STATE.webhookUrl || '').match(/webhook_token=([^&]+)/);
-          whEl.value = gasExecBase + '?source=bankopenapi' + (tokMatch ? ('&webhook_token=' + tokMatch[1]) : '');
-        } else {
-          whEl.value = '';
-        }
+        whEl.value = STATE.webhookUrl || '';
       }
+      renderSecurityCenterPanel();
       const badgeEl = document.getElementById('boaKeyStatusBadge');
       if (badgeEl) {
         if (STATE.bankOpenApiMeta && STATE.bankOpenApiMeta.hasApiKey) {
@@ -3419,15 +2439,21 @@ window.KTX_CONFIG = window.KTX_CONFIG || {
       });
       const apiKeyIn = document.getElementById('boaApiKeyInput').value.trim();
       const whSecIn = document.getElementById('boaWebhookSecretInput').value.trim();
+      const gwSecEl = document.getElementById('inpGatewaySecretAdmin');
+      const gwSecIn = gwSecEl ? gwSecEl.value.trim() : '';
       if (apiKeyIn) payload.BANKOPENAPI_API_KEY_INPUT = apiKeyIn;
       if (whSecIn) payload.BANKOPENAPI_WEBHOOK_SECRET_INPUT = whSecIn;
+      if (gwSecIn) payload.GATEWAY_SECRET_INPUT = gwSecIn;
 
       const res = await apiCall('saveSettings', payload);
       showToast(res.message);
       if (res.ok) {
+        if (gwSecEl) gwSecEl.value = '';
         STATE.settings = res.settings;
         if (res.webhookUrl) STATE.webhookUrl = res.webhookUrl;
         if (res.bankOpenApiMeta) STATE.bankOpenApiMeta = res.bankOpenApiMeta;
+        if (res.securityMeta) STATE.securityMeta = res.securityMeta;
+        if (res.securityAuditLogs) STATE.securityAuditLogs = res.securityAuditLogs;
         if (res.canConfirmPayment !== undefined && STATE.user) STATE.user.canConfirmPayment = res.canConfirmPayment;
         populateSettingsForm();
         applyRoleUI();
@@ -3869,7 +2895,7 @@ window.KTX_CONFIG = window.KTX_CONFIG || {
           <button type="button" class="btn btn-success btn-sm" style="justify-content:center;" onclick="checkInvoiceAutoPaidNow('${esc(qrData.maGD)}', '${containerId}')">
             🔄 Tôi đã chuyển khoản — Kiểm tra gạch nợ ngay
           </button>
-          ${(!isGasEnv() || (qrData.isSandbox && STATE.token)) ? `
+          ${((!isGasEnv() && !isSameOriginGatewayEnv()) || (qrData.isSandbox && STATE.token && STATE.user && STATE.user.vaiTro === 'admin')) ? `
             <button type="button" class="btn btn-ev btn-sm" style="justify-content:center;" onclick="simulateSandboxAutoPayUi('${esc(qrData.maGD)}', '${containerId}')">
               🧪 Giả lập khách vừa chuyển khoản qua BankOpenAPI (Test gạch nợ tự động)
             </button>` : ''}
@@ -5408,102 +4434,6 @@ window.KTX_CONFIG = window.KTX_CONFIG || {
     }
 
     /* ================= ĐỒNG BỘ TỰ ĐỘNG 1 CHIỀU DataSV (CỘT A MÃ NV = MSSV) -> DataSinhVien ================= */
-    function runDemoSyncDataSV(restoreDeleted, repairColumns) {
-      let addedCount = 0;
-      let updatedRoomCount = 0;
-      let repairedCount = 0;
-      let skippedRemovedCount = 0;
-
-      DEMO_DB.students.forEach(s => {
-        const k = s.mssv.toLowerCase();
-        if (!DEMO_DB.knownSyncedMssv[k]) DEMO_DB.knownSyncedMssv[k] = 'DA_DONG_BO';
-      });
-
-      DEMO_DB.dataSV.forEach(src => {
-        const k = src.mssv.toLowerCase();
-        const existing = DEMO_DB.students.find(s => s.mssv.toLowerCase() === k);
-        if (existing) {
-          if (src.phong && src.phong !== existing.phong) {
-            existing.phong = src.phong;
-            updatedRoomCount++;
-            DEMO_DB.vehicles.forEach(v => {
-              if (v.mssv && v.mssv.toLowerCase() === k) v.phong = src.phong;
-            });
-          }
-          if (repairColumns) {
-            existing.hoTen = src.hoTen || existing.hoTen;
-            existing.email = src.email || '';
-            existing.soDienThoai = src.soDienThoai || '';
-            existing.khoa = src.khoa || '';
-            existing.ghiChu = src.ghiChu || '';
-            repairedCount++;
-          }
-        } else {
-          const known = DEMO_DB.knownSyncedMssv[k];
-          if (known && !restoreDeleted) {
-            skippedRemovedCount++;
-          } else {
-            DEMO_DB.students.push({
-              mssv: src.mssv,
-              hoTen: src.hoTen,
-              gioiTinh: src.gioiTinh || 'NAM',
-              phong: src.phong || '',
-              email: src.email || '',
-              soDienThoai: src.soDienThoai || '',
-              khoa: src.khoa || '',
-              hanTuLanh: '',
-              trangThaiO: 'DANG_O',
-              ghiChu: src.ghiChu || ''
-            });
-            DEMO_DB.knownSyncedMssv[k] = 'DA_DONG_BO';
-            addedCount++;
-          }
-        }
-      });
-
-      const nowStr = isoToVn(todayIso()) + ' 13:35';
-      return {
-        hasDataSV: true,
-        dataSvTotal: DEMO_DB.dataSV.length,
-        addedCount,
-        updatedRoomCount,
-        repairedCount,
-        skippedRemovedCount,
-        lastSyncAt: nowStr,
-        summaryText: `Đồng bộ từ hàng 4 DataSV -> DataSinhVien: Bổ sung mới ${addedCount} SV, cập nhật đổi phòng ${updatedRoomCount} SV` +
-          (repairedCount ? `, chuẩn hóa cột ${repairedCount} SV` : '') +
-          (skippedRemovedCount ? ` (Bỏ qua ${skippedRemovedCount} SV đã xóa khỏi DataSinhVien).` : '.')
-      };
-    }
-
-    function buildDemoDataSvPreview() {
-      return DEMO_DB.dataSV.map((src, idx) => {
-        const k = src.mssv.toLowerCase();
-        const target = DEMO_DB.students.find(s => s.mssv.toLowerCase() === k);
-        let syncState = 'NEW';
-        let targetPhong = '';
-        if (target) {
-          targetPhong = target.phong;
-          syncState = (src.phong && src.phong !== target.phong) ? 'ROOM_DIFF' : 'SYNCED';
-        } else if (DEMO_DB.knownSyncedMssv[k]) {
-          syncState = 'REMOVED_IN_TARGET';
-        }
-        return {
-          rowNum: idx + 4,
-          mssv: src.mssv,
-          hoTen: src.hoTen,
-          gioiTinh: src.gioiTinh,
-          phong: src.phong,
-          email: src.email,
-          soDienThoai: src.soDienThoai,
-          khoa: src.khoa,
-          ghiChu: src.ghiChu,
-          targetPhong,
-          syncState
-        };
-      });
-    }
-
     function renderDataSvSyncBanner() {
       const rep = STATE.syncReport;
       if (!rep) return;
@@ -5546,7 +4476,7 @@ window.KTX_CONFIG = window.KTX_CONFIG || {
     }
 
     function openDataSvModal() {
-      document.getElementById('demoDataSvSimBox').classList.toggle('hidden', isGasEnv());
+      const simSvBox = document.getElementById('demoDataSvSimBox'); if (simSvBox) simSvBox.classList.toggle('hidden', isGasEnv() || isSameOriginGatewayEnv());
       renderDataSvModalTable();
       document.getElementById('dataSvModal').classList.add('show');
     }
@@ -5586,37 +4516,6 @@ window.KTX_CONFIG = window.KTX_CONFIG || {
           </tr>
         `;
       }).join('');
-    }
-
-    async function demoUpsertInDataSV() {
-      if (isGasEnv()) return;
-      const maNv = document.getElementById('simSvMaNv').value.trim();
-      const hoTen = document.getElementById('simSvHoTen').value.trim();
-      const phong = document.getElementById('simSvPhong').value.trim();
-      const gt = document.getElementById('simSvGt').value;
-      if (!maNv) return showToast('Vui lòng nhập Mã NV (= MSSV) để mô phỏng trên DataSV.');
-
-      const existing = DEMO_DB.dataSV.find(x => x.mssv.toLowerCase() === maNv.toLowerCase());
-      if (existing) {
-        if (hoTen) existing.hoTen = hoTen;
-        if (phong) existing.phong = phong;
-        existing.gioiTinh = gt;
-      } else {
-        DEMO_DB.dataSV.push({
-          mssv: maNv,
-          hoTen: hoTen || ('Sinh viên ' + maNv),
-          phong: phong || 'A101',
-          gioiTinh: gt,
-          khoa: 'Tự động từ DataSV',
-          email: maNv.replace(/\./g, '') + '@student.hcmue.edu.vn',
-          soDienThoai: '',
-          ghiChu: ''
-        });
-      }
-      document.getElementById('simSvMaNv').value = '';
-      document.getElementById('simSvHoTen').value = '';
-      document.getElementById('simSvPhong').value = '';
-      await runSyncDataSvNow(false);
     }
 
     /* ================= TAB PHÒNG: CẤU HÌNH CHỮ BẮT ĐẦU THẺ XE (T / S) THEO PHÒNG Ở ================= */
@@ -5891,6 +4790,43 @@ window.KTX_CONFIG = window.KTX_CONFIG || {
       }
     }
 
+    function renderSecurityCenterPanel() {
+      const maskEl = document.getElementById('uiGatewaySecretMask');
+      if (maskEl && STATE.securityMeta) {
+        maskEl.textContent = STATE.securityMeta.hasGatewaySecret
+          ? ('Đã khóa HMAC: ' + STATE.securityMeta.maskedGatewaySecret)
+          : 'Chưa khởi tạo';
+      }
+      const tb = document.getElementById('tbSecurityAuditLogs');
+      if (!tb) return;
+      const logs = STATE.securityAuditLogs || [];
+      if (!logs.length) {
+        tb.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--muted);">Chưa ghi nhận sự kiện an ninh nào.</td></tr>';
+        return;
+      }
+      tb.innerHTML = logs.map(r => {
+        const isWarn = /FAIL|LOCK|BLOCK|REJECT|DESTROY|ROTATE/i.test(r.suKien || '');
+        const badgeStyle = isWarn
+          ? 'background:#fee2e2;color:#991b1b;padding:2px 7px;border-radius:6px;font-weight:700;font-size:11px;'
+          : 'background:#dcfce7;color:#166534;padding:2px 7px;border-radius:6px;font-weight:600;font-size:11px;';
+        return `<tr>
+          <td style="white-space:nowrap;font-size:12px;">${esc(r.thoiGian)}</td>
+          <td><span style="${badgeStyle}">${esc(r.suKien)}</span></td>
+          <td style="font-size:12px;">${esc(r.taiKhoan || '-')}</td>
+          <td style="font-size:12px;font-family:monospace;">${esc(r.diaChiIp || '-')}</td>
+          <td style="font-size:12px;">${esc(r.chiTiet)}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    function safeExternalHttpsUrl(u) {
+      const s = String(u || '').trim();
+      if (/^https:\/\/[a-zA-Z0-9.-]+(\/[^\s"<>`]*)?$/i.test(s)) return s;
+      return '';
+    }
+
     function esc(s) {
-      return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      return String(s ?? '').replace(/[&<>"'`]/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '`': '&#96;'
+      }[c]));
     }

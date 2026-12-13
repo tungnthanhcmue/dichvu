@@ -15,9 +15,8 @@
       <div class="login-title">
         <h1>KÝ TÚC XÁ HCMUE</h1>
         <p>Quản Lý Phí Dịch Vụ &amp; Bãi Xe • Tra Cứu Hóa Đơn VietQR • Gạch Nợ Tự Động BankOpenAPI</p>
-        <div style="margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;">
-          <span id="uiApiConnBadge" style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:3px 10px;border-radius:999px;background:#fef3c7;color:#92400e;border:1px solid #fde68a;">🟠 Dữ liệu mẫu (Chưa gắn URL Code.gs)</span>
-          <button type="button" id="btnOpenApiModalLogin" class="btn btn-outline btn-sm" style="padding:2px 9px;font-size:11.5px;" onclick="openApiConfigModal()">⚙️ Kết nối API</button>
+        <div style="margin-top:8px;display:flex;align-items:center;justify-content:center;">
+          <span style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:3px 11px;border-radius:999px;background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0;">🛡️ Bảo vệ bởi Cloudflare Zero-Trust Gateway (/api)</span>
         </div>
       </div>
 
@@ -34,12 +33,12 @@
           <button type="button" id="tabModeOtp" class="mode-tab" onclick="switchLoginMode('otp')">Mã OTP Gmail</button>
         </div>
         <div class="form-group">
-          <label for="loginEmail">Email tài khoản</label>
-          <input type="email" id="loginEmail" class="form-control" placeholder="admin@ktxhcmue.com" value="admin@ktxhcmue.com">
+          <label for="loginEmail">Email tài khoản công vụ</label>
+          <input type="email" id="loginEmail" class="form-control" placeholder="Nhập email được phân quyền" autocomplete="username">
         </div>
         <div id="passGroup" class="form-group">
-          <label for="loginPass">Mật khẩu</label>
-          <input type="password" id="loginPass" class="form-control" placeholder="Mặc định: 123456" onkeydown="if(event.key==='Enter') doLoginPassword()">
+          <label for="loginPass">Mật khẩu bảo mật</label>
+          <input type="password" id="loginPass" class="form-control" placeholder="Nhập mật khẩu" autocomplete="current-password" onkeydown="if(event.key==='Enter') doLoginPassword()">
           <button type="button" class="btn btn-primary" style="margin-top:12px;width:100%" id="btnLoginPass" onclick="doLoginPassword()">Đăng nhập</button>
         </div>
         <div id="otpGroup" class="form-group hidden">
@@ -54,11 +53,7 @@
             📱 Sinh viên bấm vào đây để Tra cứu Hóa đơn chưa thanh toán &amp; Quét mã QR
           </button>
         </div>
-        <div id="previewDemoBox" class="demo-hint hidden">
-          <span>Chế độ xem thử dữ liệu mẫu (admin / 123456)</span>
-          <button type="button" class="btn btn-success btn-sm" onclick="quickDemoLogin()">Vào nhanh</button>
         </div>
-      </div>
 
       <!-- Khối 2: Sinh viên & Khách gửi xe Tra cứu Hóa đơn chưa thanh toán -> Hiện mã VietQR -->
       <div id="studentLookupPanel" class="hidden">
@@ -68,11 +63,6 @@
         <div style="display:flex;gap:8px;margin-bottom:8px;">
           <input type="text" id="pubInvoiceQuery" class="form-control" placeholder="Nhập MSSV / Số thẻ xe (VD: T402) / Mã PT..." onkeydown="if(event.key==='Enter') runPublicInvoiceLookup()">
           <button type="button" class="btn btn-primary" id="btnPubLookup" onclick="runPublicInvoiceLookup()" style="white-space:nowrap;">Tra cứu</button>
-        </div>
-        <div id="pubDemoQuickChips" class="hidden" style="font-size:11.5px;color:var(--muted);margin-bottom:8px;">
-          Thử nhanh:
-          <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px;font-size:11px;" onclick="quickFillStudentLookup('T402')">Thẻ T402 (Đang nợ 200k)</button>
-          <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px;font-size:11px;" onclick="quickFillStudentLookup('49.01.601.025')">49.01.601.025 (Đã đóng)</button>
         </div>
         <div id="pubLookupResultArea"></div>
         <div id="pubQrPaymentBox" class="qr-box-card hidden"></div>
@@ -96,7 +86,7 @@
           <div id="uiUserEmail" style="font-size:11px;opacity:0.85;"></div>
         </div>
         <span id="uiUserRole" class="role-pill"></span>
-        <button type="button" class="btn btn-outline btn-sm" onclick="openApiConfigModal()" title="Cấu hình URL Google Apps Script Backend">⚙️ API</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="openChangePasswordModal()" title="Đổi mật khẩu mã hóa bảo mật">🔒 Đổi mật khẩu</button>
         <button type="button" class="btn btn-outline btn-sm" onclick="refreshAllData()">Đồng bộ</button>
         <button type="button" class="btn btn-danger btn-sm" onclick="logout()">Thoát</button>
       </div>
@@ -1017,7 +1007,7 @@
             <div class="form-group" style="grid-column: span 2;">
               <label for="set_LINK_THANH_TOAN">Đường link bấm thanh toán trong Email (Hỗ trợ gắn tự động ?pay=Mã_Phiếu để mở thẳng mã VietQR)</label>
               <div style="display:flex;gap:8px;">
-                <input type="text" id="set_LINK_THANH_TOAN" class="form-control" placeholder="https://script.google.com/macros/s/.../exec hoặc https://dichvu.ktxhcmue.com">
+                <input type="text" id="set_LINK_THANH_TOAN" class="form-control" placeholder="https://dichvu.ktxhcmue.com">
                 <button type="button" class="btn btn-outline btn-sm" onclick="fillCurrentWebAppPaymentLink()" style="white-space:nowrap;">Lấy link Web App hiện tại</button>
               </div>
             </div>
@@ -1136,6 +1126,49 @@
             <label for="set_NOI_DUNG_MAIL_XE">Nội dung Email nhắc quá hạn (Biến: {{SO_THE_XE}}, {{BIEN_SO}}, {{HO_TEN}}, {{MSSV}}, {{PHONG}}, {{LOAI_XE}}, {{HANG_MUC_NHAC}}, {{THU_DEN_NGAY}}, {{SO_TIEN}})</label>
             <textarea id="set_NOI_DUNG_MAIL_XE" rows="5" class="form-control"></textarea>
           </div>
+          <hr style="margin:16px 0;border:none;border-top:1px solid var(--border);">
+          <div id="adminSecurityCenterBox">
+            <div class="card-header" style="margin-bottom:8px;">
+              <span class="card-title">8. 🛡️ Trung Tâm Bảo Mật Zero-Trust &amp; Nhật Ký An Ninh</span>
+              <button type="button" class="btn btn-danger btn-sm" onclick="forceRotateSessionSecret()">🚨 Đăng xuất bắt buộc mọi thiết bị lạ</button>
+            </div>
+            <div style="font-size:12.5px;color:#065f46;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:10px 12px;margin-bottom:12px;line-height:1.55;">
+              <div>✅ <strong> Ẩn 100% Backend API:</strong> Trình duyệt chỉ giao tiếp nội bộ qua <code>/api</code> trên Cloudflare Pages (<code>CSP connect-src 'self'</code>), không tồn tại bất kỳ đường dẫn máy chủ nội bộ nào ở phía trình duyệt.</div>
+              <div>✅ <strong> Chữ ký số HMAC-SHA256 + Anti-Replay (60s + Nonce):</strong> Chặn 100% mọi công cụ (Postman/cURL/Bot) cố tình bắn trực tiếp vào link <code>/exec</code>.</div>
+              <div>✅ <strong> Mật khẩu &amp; Webhook Fail-Closed:</strong> Mật khẩu băm <code>PBKDF2-HMAC-SHA256 (2.500 vòng)</code>; khóa Brute-force 15 phút sau 5 lần sai; OTP tự hủy sau 5 lần đoán sai; chống Formula Injection trên Google Sheets.</div>
+            </div>
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="set_BAT_KHOA_CONG_GATEWAY">Chặn gọi API trực tiếp vào Google Apps Script</label>
+                <select id="set_BAT_KHOA_CONG_GATEWAY" class="form-control">
+                  <option value="CO">BẬT — Chỉ chấp nhận request có chữ ký HMAC từ Cloudflare /api (Khuyên dùng)</option>
+                  <option value="KHONG">TẮT — Tạm mở khi đang cấu hình lần đầu</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="set_ALLOWED_ORIGINS">Tên miền chính thức được phép gọi cổng /api</label>
+                <input type="text" id="set_ALLOWED_ORIGINS" class="form-control" placeholder="https://dichvu.ktxhcmue.com">
+              </div>
+              <div class="form-group" style="grid-column: span 2;">
+                <label for="inpGatewaySecretAdmin">Cập nhật khóa bí mật GATEWAY_SECRET (Để trống nếu giữ khóa hiện tại: <span id="uiGatewaySecretMask" style="color:var(--success);font-weight:700;">Đã kích hoạt</span>)</label>
+                <input type="password" id="inpGatewaySecretAdmin" class="form-control" autocomplete="new-password" placeholder="Tối thiểu 32 ký tự (Phải trùng khớp với biến GATEWAY_SECRET trên Cloudflare Pages)">
+              </div>
+            </div>
+            <div style="margin-bottom:14px;">
+              <div style="font-size:12.5px;font-weight:700;color:var(--primary);margin-bottom:6px;">Nhật ký sự kiện an ninh gần nhất (_SecurityAuditLog)</div>
+              <div class="table-wrap" style="max-height:220px;overflow-y:auto;">
+                <table>
+                  <thead>
+                    <tr><th>Thời gian</th><th>Sự kiện</th><th>Tài khoản</th><th>IP</th><th>Chi tiết</th></tr>
+                  </thead>
+                  <tbody id="tbSecurityAuditLogs">
+                    <tr><td colspan="5" style="text-align:center;color:var(--muted);">Chưa có cảnh báo an ninh.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
           <button type="button" class="btn btn-primary" onclick="saveAppSettings()">Lưu toàn bộ cấu hình</button>
         </div>
       </section>
@@ -1157,7 +1190,7 @@
                 <option value="nhan_vien">Nhân viên (Lập phiếu chờ thanh toán)</option>
               </select>
             </div>
-            <div class="form-group"><label for="usrMatKhau">Mật khẩu</label><input type="text" id="usrMatKhau" class="form-control" placeholder="Để trống nếu giữ nguyên"></div>
+            <div class="form-group"><label for="usrMatKhau">Mật khẩu bảo mật (≥ 8 ký tự chữ &amp; số)</label><input type="password" id="usrMatKhau" class="form-control" autocomplete="new-password" placeholder="Bắt buộc khi tạo mới; để trống nếu giữ nguyên"></div>
             <div class="form-group">
               <label for="usrTrangThai">Trạng thái</label>
               <select id="usrTrangThai" class="form-control">
@@ -1348,35 +1381,6 @@
         <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('dataSvModal')">Đóng</button>
       </div>
 
-      <!-- Khung mô phỏng thử nghiệm trên bản xem trước (ẩn khi chạy thật trên Google Apps Script) -->
-      <div id="demoDataSvSimBox" class="batch-panel-box hidden" style="background:#f0fdfa;border-color:#99f6e4;">
-        <div style="font-size:12.5px;font-weight:700;color:#0f766e;margin-bottom:8px;">
-          Mô phỏng thay đổi trên sheet `DataSV` (Chế độ xem trước) — Thử nghiệm ngay quy tắc đồng bộ:
-        </div>
-        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-          <input type="text" id="simSvMaNv" class="cell-input" style="max-width:135px;" placeholder="Mã NV (=MSSV)">
-          <input type="text" id="simSvHoTen" class="cell-input" style="max-width:165px;" placeholder="Họ tên SV mới">
-          <input type="text" id="simSvPhong" class="cell-input" style="max-width:100px;" placeholder="Số phòng">
-          <select id="simSvGt" class="cell-input" style="max-width:95px;">
-            <option value="NAM">Nam</option>
-            <option value="NU">Nữ</option>
-          </select>
-          <button type="button" class="btn btn-ev btn-sm" onclick="demoUpsertInDataSV()">Ghi vào DataSV &amp; Tự đồng bộ</button>
-        </div>
-        <div style="font-size:11.5px;color:#0f766e;margin-top:6px;">
-          Gợi ý test: (1) Xóa 1 SV ở bảng <code>DataSinhVien</code> &rarr; SV vẫn còn nguyên ở bảng <code>DataSV</code> dưới đây và không bị thêm lại. (2) Nhập Mã NV của SV đang ở để đổi Số phòng &rarr; Phòng bên <code>DataSinhVien</code> tự cập nhật theo!
-        </div>
-      </div>
-
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-        <span style="font-size:12.5px;color:var(--muted);" id="dataSvModalCountLabel"></span>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="btn btn-ev btn-sm" onclick="runSyncDataSvNow(false, false)">Chạy đồng bộ chuẩn ngay</button>
-          <button type="button" class="btn btn-primary btn-sm" onclick="runSyncDataSvNow(false, true)" title="Cập nhật lại Email (C), Khoa (D), Phòng (E), SĐT (L), Ghi chú (O) từ hàng 4 DataSV cho các SV đang có mà không thêm lại SV đã xóa">Chuẩn hóa lại cột từ hàng 4 DataSV</button>
-          <button type="button" class="btn btn-outline btn-sm" id="btnRestoreDeletedSv" onclick="confirmRestoreDeletedFromDataSV()">Khôi phục cả SV đã xóa (Admin)</button>
-        </div>
-      </div>
-
       <div class="table-wrap">
         <table>
           <thead>
@@ -1433,29 +1437,6 @@
         <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('dsXeCuModal')">Đóng</button>
       </div>
 
-      <!-- Khung mô phỏng thử nghiệm DS Xe Cũ trên bản xem trước -->
-      <div id="demoDsXeCuSimBox" class="batch-panel-box hidden" style="background:#fefce8;border-color:#fde68a;">
-        <div style="font-size:12.5px;font-weight:700;color:#92400e;margin-bottom:8px;">
-          Mô phỏng sheet `DS Xe Cũ` (Chế độ xem trước) — Thử thêm xe hoặc xóa xe khỏi DS Xe Cũ:
-        </div>
-        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-          <input type="text" id="simOldCard" class="cell-input" style="max-width:105px;" placeholder="Thẻ (AV003)">
-          <input type="text" id="simOldPlate" class="cell-input" style="max-width:130px;" placeholder="Biển số *">
-          <input type="text" id="simOldName" class="cell-input" style="max-width:160px;" placeholder="Họ tên chủ xe">
-          <input type="text" id="simOldRoom" class="cell-input" style="max-width:110px;" placeholder="Phòng / Lớp">
-          <button type="button" class="btn btn-warning btn-sm" onclick="demoAddDsXeCuRow()">+ Thêm vào DS Xe Cũ &amp; Đồng bộ</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="demoClearDsXeCu()">Thử xóa sạch DS Xe Cũ (DataXe vẫn giữ!)</button>
-        </div>
-      </div>
-
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-        <span style="font-size:12.5px;color:var(--muted);" id="dsXeCuCountLabel"></span>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="btn btn-ev btn-sm" onclick="runSyncDsXeCuNow(false)">Đồng bộ DS Xe Cũ sang DataXe ngay</button>
-          <button type="button" class="btn btn-primary btn-sm" onclick="runSyncDsXeCuNow(true)" title="Cập nhật lại đúng các cột A->E, B->D, E->C, F->A, G->F, H->G, M->Q và dọn dòng bị lệch cột trước đó (giữ nguyên Cột I & Cột M do Admin điền tay)">Đồng bộ &amp; Chuẩn hóa lại cột từ DS Xe Cũ</button>
-        </div>
-      </div>
-
       <div class="table-wrap">
         <table>
           <thead>
@@ -1488,28 +1469,31 @@
     </div>
   </div>
 
-  <!-- MODAL CẤU HÌNH KẾT NỐI BACKEND GOOGLE APPS SCRIPT (DÀNH CHO GITHUB PAGES / CLOUDFLARE PAGES) -->
-  <div id="apiConfigModal" class="modal-backdrop">
-    <div class="modal" style="max-width:560px;">
+  <!-- MODAL ĐỔI MẬT KHẨU BẢO MẬT PBKDF2-SHA256 -->
+  <div id="changePasswordModal" class="modal-backdrop">
+    <div class="modal" style="max-width:440px;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-        <h3 style="color:var(--primary);font-size:16px;">⚙️ Kết nối Google Apps Script Backend (GitHub Pages)</h3>
-        <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('apiConfigModal')">Đóng</button>
+        <h3 style="color:var(--primary);font-size:16px;">🔒 Đổi Mật Khẩu Bảo Mật</h3>
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('changePasswordModal')">Đóng</button>
       </div>
-      <div style="font-size:12.5px;color:#334155;background:#f8fafc;border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:12px;line-height:1.5;">
-        <div>• <strong>Cách 1 (Cố định cho mọi người dùng trên GitHub):</strong> Mở tệp <code>config.js</code> trong repo GitHub, dán URL Web App (<code>.../exec</code>) vào biến <code>GAS_API_URL</code> rồi Commit.</div>
-        <div style="margin-top:4px;">• <strong>Cách 2 (Cài trực tiếp trên trình duyệt này):</strong> Dán URL <code>https://script.google.com/macros/s/.../exec</code> vào ô bên dưới và bấm <strong>Kiểm tra &amp; Lưu kết nối</strong>.</div>
+      <div style="font-size:12px;color:#065f46;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:8px 10px;margin-bottom:12px;line-height:1.45;">
+        Mật khẩu mới được băm một chiều <strong>PBKDF2-HMAC-SHA256 (2.500 vòng)</strong>. Ngay khi đổi, mọi phiên đăng nhập cũ trên thiết bị khác sẽ tự động bị thu hồi.
       </div>
       <div class="form-group">
-        <label for="inputGasApiUrl">URL Web App Google Apps Script (kết thúc bằng <code>/exec</code>)</label>
-        <input type="url" id="inputGasApiUrl" class="form-control" placeholder="https://script.google.com/macros/s/AKfycb.../exec">
+        <label for="inpCurPass">Mật khẩu hiện tại *</label>
+        <input type="password" id="inpCurPass" class="form-control" autocomplete="current-password">
       </div>
-      <div id="apiConfigStatusMsg" style="font-size:12.5px;margin-bottom:12px;min-height:18px;color:var(--muted);"></div>
-      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-        <button type="button" class="btn btn-outline btn-sm" onclick="resetGasApiToDemoMode()">🧪 Chuyển về Dữ liệu mẫu</button>
-        <div style="display:flex;gap:8px;">
-          <button type="button" class="btn btn-outline btn-sm" onclick="copyConfigJsSnippet()">📋 Copy mẫu config.js</button>
-          <button type="button" class="btn btn-primary btn-sm" id="btnSaveAndTestGasUrl" onclick="saveAndTestGasApiUrl()">🔌 Kiểm tra &amp; Lưu kết nối</button>
-        </div>
+      <div class="form-group">
+        <label for="inpNewPass">Mật khẩu mới (Tối thiểu 8 ký tự gồm cả chữ &amp; số) *</label>
+        <input type="password" id="inpNewPass" class="form-control" autocomplete="new-password" placeholder="VD: KtxHcmue@2027">
+      </div>
+      <div class="form-group">
+        <label for="inpNewPassConfirm">Nhập lại mật khẩu mới *</label>
+        <input type="password" id="inpNewPassConfirm" class="form-control" autocomplete="new-password">
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+        <button type="button" class="btn btn-outline" onclick="closeModal('changePasswordModal')">Hủy</button>
+        <button type="button" class="btn btn-primary" onclick="submitChangeMyPassword()">Cập nhật mật khẩu</button>
       </div>
     </div>
   </div>
@@ -1528,7 +1512,6 @@
 
   <div id="toast" class="toast"></div>
 
-  <script src="./config.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>
