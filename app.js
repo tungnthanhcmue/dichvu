@@ -47,6 +47,8 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     };
 
     const SETTING_KEYS = [
+      'TIEU_DE_DANG_NHAP', 'MO_TA_DANG_NHAP',
+      'HAN_CUOI_DOT_THU', 'TU_DONG_TAO_PHIEU_XE_MOI', 'TU_DONG_GUI_MAIL_XE_MOI',
       'GIA_XE_NOI_TRU', 'GIA_SAC_DIEN', 'GIA_XE_NGOAI_1', 'GIA_XE_NGOAI_2', 'GIA_XE_NGOAI_3', 'GIA_XE_NGOAI_4',
       'GIA_XE_LUOT', 'GIA_TU_LANH', 'GIA_HS_MOI', 'GIA_MAY_GIAT',
       'THE_NAM_TIEN_TO', 'THE_NAM_TU', 'THE_NAM_DEN',
@@ -95,7 +97,8 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       syncReport: null,
       oldVehSyncReport: null,
       dataSvPreview: [],
-      dsXeCuPreview: [],
+      apiXePreview: [],
+      apiXeSyncReport: null,
       billingMode: 'MOT_THANG'
     };
 
@@ -145,27 +148,84 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       window.addEventListener(evtName, () => { if (STATE.token) resetIdleWatchdog(); }, { passive: true });
     });
 
+    const LOGIN_BRANDING_CACHE_KEY = 'KTX_LOGIN_BRANDING_V61';
+    const DEFAULT_LOGIN_TITLE = 'KÝ TÚC XÁ HCMUE';
+    const DEFAULT_LOGIN_SUBTITLE = 'Hệ Thống Quản Lý Phí Dịch Vụ & Bãi Xe';
+
+    function getSavedLoginBranding() {
+      let title = (window.KTX_CONFIG && window.KTX_CONFIG.LOGIN_TITLE) ? String(window.KTX_CONFIG.LOGIN_TITLE).trim() : '';
+      let subtitle = (window.KTX_CONFIG && window.KTX_CONFIG.LOGIN_SUBTITLE !== undefined && window.KTX_CONFIG.LOGIN_SUBTITLE !== '')
+        ? String(window.KTX_CONFIG.LOGIN_SUBTITLE).trim()
+        : '';
+      if (STATE && STATE.settings) {
+        if (STATE.settings.TIEU_DE_DANG_NHAP) title = String(STATE.settings.TIEU_DE_DANG_NHAP).trim();
+        if (STATE.settings.MO_TA_DANG_NHAP !== undefined && STATE.settings.MO_TA_DANG_NHAP !== '') {
+          subtitle = String(STATE.settings.MO_TA_DANG_NHAP).trim();
+        }
+      }
+      if (!title || !subtitle) {
+        try {
+          const raw = localStorage.getItem(LOGIN_BRANDING_CACHE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (!title && parsed && parsed.title) title = String(parsed.title).trim();
+            if (!subtitle && parsed && parsed.subtitle !== undefined) subtitle = String(parsed.subtitle).trim();
+          }
+        } catch (e) {}
+      }
+      return {
+        title: title || DEFAULT_LOGIN_TITLE,
+        subtitle: subtitle || DEFAULT_LOGIN_SUBTITLE
+      };
+    }
+
+    function applyLoginScreenBranding(customTitle, customSubtitle, persistLocal = false) {
+      const cur = getSavedLoginBranding();
+      const finalTitle = (customTitle !== undefined && String(customTitle).trim() !== '') ? String(customTitle).trim() : cur.title;
+      const finalSub = (customSubtitle !== undefined && customSubtitle !== null && String(customSubtitle).trim() !== '')
+        ? String(customSubtitle).trim()
+        : (customSubtitle === '' ? '' : cur.subtitle);
+      const h1 = document.getElementById('uiLoginTitle');
+      const p = document.getElementById('uiLoginSubtitle');
+      if (h1) h1.textContent = finalTitle;
+      if (p) {
+        p.textContent = finalSub;
+        p.classList.toggle('hidden', !finalSub);
+      }
+      if (finalTitle) {
+        document.title = finalTitle + (finalSub ? (' - ' + finalSub) : '');
+      }
+      if (persistLocal) {
+        try {
+          localStorage.setItem(LOGIN_BRANDING_CACHE_KEY, JSON.stringify({ title: finalTitle, subtitle: finalSub }));
+        } catch (e) {}
+      }
+    }
+
+    async function loadPublicLoginBrandingFromServer() {
+      try {
+        await ensureGlobalGasConfigLoaded();
+        if (!isGasEnv() && !getEffectiveGasApiUrl()) return;
+        const res = await apiCall('ping', {});
+        if (res && res.ok && (res.loginTitle || res.loginSubtitle)) {
+          applyLoginScreenBranding(res.loginTitle, res.loginSubtitle, true);
+        }
+      } catch (e) {}
+    }
+
     window.addEventListener('DOMContentLoaded', () => {
-      // Tự động kế thừa URL API đã lưu từ trước (nếu có) để kết nối trực tiếp ngay lập tức
+      applyLoginScreenBranding();
 
       if (!isGasEnv() && !isSameOriginGatewayEnv()) {
         const demoBox = document.getElementById('previewDemoBox');
-        const chips = document.getElementById('pubDemoQuickChips');
         if (demoBox) demoBox.classList.remove('hidden');
-        if (chips) chips.classList.remove('hidden');
       }
 
-      const bootParams = getInitialUrlQueryParams();
-      if (bootParams.pay || bootParams.mssv) {
-        switchLoginPortalView('STUDENT');
-        const qVal = bootParams.pay || bootParams.mssv;
-        document.getElementById('pubInvoiceQuery').value = qVal;
-        runPublicInvoiceLookup(bootParams.pay || '');
-        return;
-      }
       if (STATE.token) {
         resetIdleWatchdog();
         refreshAllData(true);
+      } else {
+        loadPublicLoginBrandingFromServer();
       }
     });
 
@@ -777,15 +837,18 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       STATE.users = res.users || [];
       STATE.mailQuota = res.mailQuota || 0;
       if (res.syncReport) STATE.syncReport = res.syncReport;
-      if (res.oldVehSyncReport) STATE.oldVehSyncReport = res.oldVehSyncReport;
+      if (res.apiXeSyncReport) STATE.apiXeSyncReport = res.apiXeSyncReport;
       if (Array.isArray(res.dataSvPreview) && res.dataSvPreview.length) STATE.dataSvPreview = res.dataSvPreview;
-      if (Array.isArray(res.dsXeCuPreview) && res.dsXeCuPreview.length) STATE.dsXeCuPreview = res.dsXeCuPreview;
+      if (Array.isArray(res.apiXePreview) && res.apiXePreview.length) STATE.apiXePreview = res.apiXePreview;
 
       rebuildFastIndexes();
 
       $cls('loginScreen').add('hidden');
       $cls('mainApp').remove('hidden');
 
+      if (STATE.settings && (STATE.settings.TIEU_DE_DANG_NHAP || STATE.settings.MO_TA_DANG_NHAP)) {
+        applyLoginScreenBranding(STATE.settings.TIEU_DE_DANG_NHAP, STATE.settings.MO_TA_DANG_NHAP, true);
+      }
       applyRoleUI();
       rebuildDatalists();
       onServiceTypeChange();
@@ -821,7 +884,8 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       } else if (tabId === 'tabVehicles') {
         renderZoneCapacityStats();
         renderVehicles();
-        renderDsXeCuSyncBanner();
+        renderApiXeSyncBanner();
+        updateQuickAutoMailButtonUi();
       } else if (tabId === 'tabStudents') {
         renderStudents();
         renderDataSvSyncBanner();
@@ -1907,6 +1971,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
           return false;
         }
 
+        if (paid === 'DA_XOA_APIXE' && !v.daXoaKhoiApiXe && (!v.ghiChuHeThong || !v.ghiChuHeThong.includes('Đã xóa khỏi hệ thống'))) return false;
         if (paid === 'XE_MOI_CHUA_THU' && (isFree || Boolean(v.thuDenNgay))) return false;
         if (paid === 'HET_HAN_DA_THU' && (isFree || !v.thuDenNgay || v.conHan)) return false;
         if (paid === 'QUA_HAN_GUI' && (isFree || v.conHan)) return false;
@@ -1915,7 +1980,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
         if (paid === 'CON_HAN_SAC' && (!v.laXeDien || !v.conHanSac)) return false;
 
         if (q) {
-          const hay = [v.soTheXe, v.bienSoXe, v.hoTen, v.mssv, v.phong, v.tenXe, v.ngayHuy, v.ghiChu].join(' ').toLowerCase();
+          const hay = [v.soTheXe, v.bienSoXe, v.hoTen, v.mssv, v.phong, v.tenXe, v.ngayHuy, v.ghiChu, v.ghiChuHeThong].join(' ').toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -1956,10 +2021,14 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
              <span class="badge ${v.conHanSac ? 'badge-paid' : 'badge-unpaid'}" style="margin-left:3px;">${v.conHanSac ? 'Còn hạn' : 'Quá hạn'}</span></div>`
           : '<span style="color:var(--muted);font-size:12px;">Không sạc</span>';
 
+        const isDeletedInApiXe = Boolean(v.daXoaKhoiApiXe || (v.ghiChuHeThong && v.ghiChuHeThong.includes('Đã xóa khỏi hệ thống')));
+        const apiXeNoteHtml = isDeletedInApiXe
+          ? `<div style="margin-top:3px;"><span class="badge badge-unpaid" title="Cột R DataXe">⚠️ Đã xóa khỏi hệ thống</span></div>`
+          : (v.ghiChuHeThong ? `<div style="font-size:11px;color:var(--muted);margin-top:2px;">Cột R: ${esc(v.ghiChuHeThong)}</div>` : '');
         const statusColHtml = isCancelled
           ? `<div><span class="badge badge-unpaid">Đã hủy xe</span></div>
-             <div style="font-size:11.5px;font-weight:700;color:var(--danger);margin-top:3px;">Ngày hủy: ${esc(v.ngayHuy || '-')}</div>`
-          : `<div><span class="badge badge-paid">Đang gửi</span></div>
+             <div style="font-size:11.5px;font-weight:700;color:var(--danger);margin-top:3px;">Ngày hủy: ${esc(v.ngayHuy || '-')}</div>${apiXeNoteHtml}`
+          : `<div><span class="badge badge-paid">Đang gửi</span></div>${apiXeNoteHtml}
              ${v.lanNhacCuoi ? `<div style="font-size:11px;color:var(--muted);margin-top:2px;">Nhắc: ${esc(v.lanNhacCuoi)}</div>` : ''}`;
 
         return `
@@ -1967,7 +2036,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
           <td><input type="checkbox" class="veh-chk" value="${esc(v.soTheXe)}" ${!anyOverdue ? 'disabled' : ''}></td>
           <td>${cardTagHtml(v.soTheXe, isCancelled)}</td>
           <td>
-            <div style="font-weight:700;color:var(--primary);">${esc(v.bienSoXe)}</div>
+            <div style="font-weight:700;color:var(--primary);">${esc(v.bienSoXe || "(Chưa có biển số)")}</div>
             <div style="font-size:11px;color:var(--muted);">${esc(v.tenXe || v.ghiChu)}</div>
           </td>
           <td>${vehicleZoneBadgeHtml(v.phanLoaiXe)}</td>
@@ -1985,7 +2054,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
             ${(!isCancelled && !isFree) ? `<button type="button" class="btn btn-success btn-sm" onclick="jumpToCollectVehicle('${esc(v.soTheXe)}', 'PARKING')">Thu xe</button>` : ''}
             ${(!isCancelled && (!isFree || v.laXeDien)) ? `<button type="button" class="btn btn-ev btn-sm" onclick="jumpToCollectVehicle('${esc(v.soTheXe)}', 'CHARGING')" title="Thu tiền sạc xe điện theo tháng">⚡ Thu sạc</button>` : ''}
             <button type="button" class="btn btn-outline btn-sm" onclick="openEntityHistoryModal('XE', '${esc(v.bienSoXe)}', '${esc(v.soTheXe)}')">Lịch sử</button>
-            ${(anyOverdue && canEdit && hasEmailInSv) ? `<button type="button" class="btn btn-warning btn-sm" onclick="remindSingleVehicle('${esc(v.soTheXe)}')">Nhắc mail</button>` : ''}
+            ${(!isCancelled && !isFree && !v.thuDenNgay && canEdit) ? `<button type="button" class="btn btn-ev btn-sm" onclick="remindSingleNewVehicle('${esc(v.soTheXe)}')" title="Tạo phiếu xe mới (nếu chưa có) & gửi mail đề nghị đóng tiền">📧 Nhắc xe mới</button>` : ((anyOverdue && canEdit && hasEmailInSv) ? `<button type="button" class="btn btn-warning btn-sm" onclick="remindSingleVehicle('${esc(v.soTheXe)}')">Nhắc mail</button>` : '')}
             ${(!isCancelled && canEdit) ? `<button type="button" class="btn btn-outline btn-sm" onclick="editVehicle('${esc(v.soTheXe)}')">Sửa</button>` : ''}
             ${(!isCancelled && isAdmin) ? `<button type="button" class="btn btn-danger btn-sm" onclick="openCancelVehicleModal('${esc(v.soTheXe)}', '${esc(v.bienSoXe)}', '${esc(v.hoTen)}')">Hủy xe</button>` : ''}
             ${(isCancelled && isAdmin) ? `<button type="button" class="btn btn-outline btn-sm" onclick="restoreCancelledVehicle('${esc(v.soTheXe)}', '${esc(v.bienSoXe)}')">Khôi phục</button>` : ''}
@@ -2264,7 +2333,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       document.getElementById('cancelNgayHuy').value = todayIso();
       document.getElementById('cancelLyDo').value = '';
       document.getElementById('cancelVehInfoText').textContent =
-        `Xác nhận hủy xe Số thẻ ${soTheXe} — Biển số ${bienSoXe} (${hoTen || 'Chủ xe'}). Xe sẽ chuyển sang trạng thái Đã hủy, lưu lại Ngày hủy và không bị tự động thêm lại từ DS Xe Cũ.`;
+        `Xác nhận hủy xe Số thẻ ${soTheXe} — Biển số ${bienSoXe} (${hoTen || 'Chủ xe'}). Xe sẽ chuyển sang trạng thái Đã hủy, lưu lại Ngày hủy và được lưu rõ Ngày hủy trong DataXe.`;
       $cls('cancelVehicleModal').add('show');
     }
 
@@ -2284,7 +2353,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       showToast(res.message);
       if (res.ok) {
         STATE.vehicles = res.vehicles;
-        if (res.dsXeCuPreview) STATE.dsXeCuPreview = res.dsXeCuPreview;
+        if (res.apiXePreview) STATE.apiXePreview = res.apiXePreview;
         closeModal('cancelVehicleModal');
         rebuildDatalists();
         renderZoneCapacityStats();
@@ -2300,7 +2369,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       showToast(res.message);
       if (res.ok) {
         STATE.vehicles = res.vehicles;
-        if (res.dsXeCuPreview) STATE.dsXeCuPreview = res.dsXeCuPreview;
+        if (res.apiXePreview) STATE.apiXePreview = res.apiXePreview;
         rebuildDatalists();
         renderZoneCapacityStats();
         renderVehicles();
@@ -2322,72 +2391,171 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       return getRoomCardCategory(phong);
     }
 
-    function renderDsXeCuSyncBanner() {
-      const rep = STATE.oldVehSyncReport;
+    function isAutoMailNewVehEnabled() {
+      return String((STATE.settings && STATE.settings.TU_DONG_GUI_MAIL_XE_MOI) || 'CO').toUpperCase() !== 'KHONG';
+    }
+
+    function updateQuickAutoMailButtonUi() {
+      const sel = document.getElementById('set_TU_DONG_GUI_MAIL_XE_MOI');
+      const enabled = sel && sel.value ? (sel.value.toUpperCase() !== 'KHONG') : isAutoMailNewVehEnabled();
+      const btn = document.getElementById('btnQuickToggleAutoMail');
+      if (btn) {
+        btn.textContent = enabled ? '🟢 Gửi mail tự động xe mới: ĐANG BẬT' : '⚪ Gửi mail tự động xe mới: ĐANG TẮT';
+        btn.style.borderColor = enabled ? '#16a34a' : '#94a3b8';
+        btn.style.color = enabled ? '#15803d' : '#475569';
+      }
+    }
+
+    async function quickToggleAutoMailNewVeh() {
+      if (!STATE.user || STATE.user.vaiTro !== 'admin') {
+        return showToast('Chỉ Admin mới có quyền bật / tắt tự động gửi Email xe mới.');
+      }
+      const nextEnabled = !isAutoMailNewVehEnabled();
+      const res = await apiCall('setAutoMailNewVehicle', { enabled: nextEnabled ? 'CO' : 'KHONG' });
+      showToast(res.message);
+      if (res.ok) {
+        if (res.settings) STATE.settings = res.settings;
+        else STATE.settings.TU_DONG_GUI_MAIL_XE_MOI = nextEnabled ? 'CO' : 'KHONG';
+        const sel = document.getElementById('set_TU_DONG_GUI_MAIL_XE_MOI');
+        if (sel) sel.value = nextEnabled ? 'CO' : 'KHONG';
+        updateQuickAutoMailButtonUi();
+      }
+    }
+
+    function renderApiXeSyncBanner() {
+      updateQuickAutoMailButtonUi();
+      const rep = STATE.apiXeSyncReport;
       if (!rep) return;
-      const el = document.getElementById('uiOldVehSyncText');
-      const b = document.getElementById('uiOldVehSyncBadge');
+      const el = document.getElementById('uiApiXeSyncText');
+      const b = document.getElementById('uiApiXeSyncBadge');
       if (el) {
-        el.textContent = `Nguồn DS Xe Cũ có ${rep.oldTotal} dòng • Mới bổ sung: +${rep.addedCount} xe • Chuẩn hóa cột: ${rep.updatedCount || 0} xe • Đã hủy bởi Admin (bỏ qua): ${rep.skippedCancelledCount} xe.`;
+        el.textContent =
+          `Nguồn APIXE: ${rep.apiTotal || 0} MSSV • Thêm xe mới: +${rep.addedCount || 0} • Ghi Cột R "Đã xóa khỏi hệ thống": ${rep.markedDeletedCount || 0} • Tự lập phiếu xe mới: ${rep.createdInvoicesCount || 0} (Hạn đợt thu: ${rep.cutoffDateVn || getConfiguredCutoffDateVn()}) • Đã gửi mail: ${rep.sentEmailsCount || 0}.`;
       }
       if (b) b.textContent = 'Đồng bộ lúc ' + (rep.lastSyncAt || 'vừa xong');
     }
 
-    async function runSyncDsXeCuNow(forceRealign = false) {
-      const res = await apiCall('syncFromDsXeCu', { forceRealign });
+    async function runSyncApiXeNow() {
+      showToast('🔄 Đang quét sheet APIXE -> DataXe & kiểm tra tạo phiếu thu xe mới...');
+      const res = await apiCall('syncFromApiXe', {});
       showToast(res.message);
       if (res.ok) {
-        STATE.oldVehSyncReport = res.oldVehSyncReport;
-        STATE.vehicles = res.vehicles || STATE.vehicles;
-        STATE.dsXeCuPreview = res.dsXeCuPreview || [];
+        STATE.apiXeSyncReport = res.apiXeSyncReport;
+        if (res.vehicles) STATE.vehicles = res.vehicles;
+        if (res.transactions) STATE.transactions = res.transactions;
+        if (res.apiXePreview) STATE.apiXePreview = res.apiXePreview;
+        if (res.mailQuota !== undefined) {
+          STATE.mailQuota = res.mailQuota;
+          const qEl = document.getElementById('uiMailQuota');
+          if (qEl) qEl.textContent = STATE.mailQuota;
+        }
         rebuildDatalists();
         renderZoneCapacityStats();
         renderVehicles();
-        renderDsXeCuSyncBanner();
-        renderDsXeCuModalTable();
+        renderTransactions();
+        renderApiXeSyncBanner();
+        renderApiXeModalTable();
       }
     }
 
-    async function openDsXeCuModal() {
-      const simXeBox = document.getElementById('demoDsXeCuSimBox'); if (simXeBox) simXeBox.classList.toggle('hidden', isGasEnv() || isSameOriginGatewayEnv());
-      $cls('dsXeCuModal').add('show');
-      renderDsXeCuModalTable();
-      if (!STATE.dsXeCuPreview || !STATE.dsXeCuPreview.length) {
-        try {
-          const res = await apiCall('getSyncSourcePreviews', { source: 'DSXECU' });
-          if (res.ok && Array.isArray(res.dsXeCuPreview)) {
-            STATE.dsXeCuPreview = res.dsXeCuPreview;
-            renderDsXeCuModalTable();
-          }
-        } catch (e) {}
+    async function remindSingleNewVehicle(soTheXe) {
+      const ok = await openConfirmModal(`Tạo phiếu thu xe mới (nếu chưa có, hạn đợt thu ${getConfiguredCutoffDateVn()}) và gửi Email đề nghị đóng tiền cho xe thẻ ${soTheXe}?`);
+      if (!ok) return;
+      const res = await apiCall('remindUnpaidNewVehicles', { vehicleIds: [soTheXe] });
+      showToast(res.message);
+      if (res.ok) {
+        if (res.vehicles) STATE.vehicles = res.vehicles;
+        if (res.transactions) STATE.transactions = res.transactions;
+        if (res.mailQuota !== undefined) {
+          STATE.mailQuota = res.mailQuota;
+          const qEl = document.getElementById('uiMailQuota');
+          if (qEl) qEl.textContent = STATE.mailQuota;
+        }
+        rebuildFastIndexes();
+        renderVehicles();
+        renderTransactions();
       }
     }
 
-    function renderDsXeCuModalTable() {
-      const list = STATE.dsXeCuPreview || [];
-      const lbl = document.getElementById('dsXeCuCountLabel');
-      if (lbl) lbl.textContent = `Số dòng hiện có trên sheet "DS Xe Cũ": ${list.length} xe`;
-      const tbody = document.getElementById('dsXeCuModalBody');
+    async function sendManualRemindNewVehicles() {
+      const checkedCards = Array.from(document.querySelectorAll('.veh-chk:checked')).map(cb => cb.value);
+      const unpaidNewAll = (STATE.vehicles || []).filter(v =>
+        v.trangThaiXe !== 'DA_HUY' &&
+        !isFreeGuestType(v.phanLoaiXe) &&
+        !v.thuDenNgay &&
+        !(v.daXoaKhoiApiXe || (v.ghiChuHeThong && v.ghiChuHeThong.includes('Đã xóa khỏi hệ thống')))
+      );
+      const targetIds = checkedCards.length > 0 ? checkedCards : null;
+      const countDesc = targetIds ? `${targetIds.length} xe đang tích chọn` : `tất cả ${unpaidNewAll.length} xe mới chưa đóng tiền lần đầu`;
+      const ok = await openConfirmModal(`Hệ thống sẽ tạo phiếu thu xe mới (theo hạn cuối đợt thu ${getConfiguredCutoffDateVn()} nếu chưa có phiếu) và gửi Email đề nghị đóng tiền kèm link VietQR cho ${countDesc}. Tiếp tục?`);
+      if (!ok) return;
+      const res = await apiCall('remindUnpaidNewVehicles', { vehicleIds: targetIds });
+      showToast(res.message);
+      if (res.ok) {
+        if (res.vehicles) STATE.vehicles = res.vehicles;
+        if (res.transactions) STATE.transactions = res.transactions;
+        if (res.mailQuota !== undefined) {
+          STATE.mailQuota = res.mailQuota;
+          const qEl = document.getElementById('uiMailQuota');
+          if (qEl) qEl.textContent = STATE.mailQuota;
+        }
+        rebuildFastIndexes();
+        renderVehicles();
+        renderTransactions();
+      }
+    }
+
+    async function sendTestNewVehicleEmailUi() {
+      const inp = document.getElementById('inpTestNewVehEmail');
+      const testEmail = ((inp && inp.value.trim()) || (STATE.user && STATE.user.email) || '').trim();
+      if (!testEmail || !testEmail.includes('@')) {
+        return showToast('Vui lòng nhập Email nhận thử (Test) ở ô bên cạnh.');
+      }
+      if (inp && !inp.value) inp.value = testEmail;
+      showToast('📨 Đang gửi Email Test đề nghị đóng tiền xe mới tới ' + testEmail + '...');
+      const res = await apiCall('sendTestNewVehicleEmail', { testEmail });
+      showToast(res.message);
+      if (res.ok && res.mailQuota !== undefined) {
+        STATE.mailQuota = res.mailQuota;
+        const qEl = document.getElementById('uiMailQuota');
+        if (qEl) qEl.textContent = STATE.mailQuota;
+      }
+    }
+
+    async function openApiXeModal() {
+      $cls('apiXeModal').add('show');
+      renderApiXeModalTable();
+      try {
+        const res = await apiCall('getSyncSourcePreviews', { source: 'APIXE' });
+        if (res.ok && Array.isArray(res.apiXePreview)) {
+          STATE.apiXePreview = res.apiXePreview;
+          renderApiXeModalTable();
+        }
+      } catch (e) {}
+    }
+
+    function renderApiXeModalTable() {
+      const list = STATE.apiXePreview || [];
+      const lbl = document.getElementById('apiXeCountLabel');
+      if (lbl) lbl.textContent = `Số dòng MSSV hợp lệ trên sheet "APIXE": ${list.length} xe`;
+      const tbody = document.getElementById('apiXeModalBody');
       if (!tbody) return;
       if (!list.length) {
-        tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:18px;color:var(--muted);">Sheet "DS Xe Cũ" hiện đang trống — Toàn bộ xe đã đồng bộ trước đó VẪN ĐƯỢC GIỮ NGUYÊN bên DataXe!</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:18px;color:var(--muted);">Chưa có dòng dữ liệu trên sheet "APIXE" — Các xe đã có trong DataXe vẫn được giữ nguyên (nếu bị xóa khỏi APIXE sẽ ghi Cột R "Đã xóa khỏi hệ thống").</td></tr>';
         return;
       }
       tbody.innerHTML = list.map(r => {
-        let stHtml = '<span class="badge badge-paid">Đang giữ tại DataXe</span>';
-        if (r.syncState === 'CANCELLED_BY_ADMIN') {
-          stHtml = `<span class="badge badge-unpaid">Admin đã hủy (${esc(r.ngayHuy)})</span>`;
-        } else if (r.syncState === 'NEW_TO_SYNC') {
-          stHtml = '<span class="badge badge-service">Xe mới &rarr; Sẽ bổ sung</span>';
-        }
+        const stHtml = r.syncState === 'NEW_TO_SYNC'
+          ? '<span class="badge badge-service">🆕 MSSV mới &rarr; Sẽ đồng bộ &amp; tạo phiếu</span>'
+          : `<span class="badge badge-paid">✅ Đã có trong DataXe ${r.thuDenNgay ? ('(Hạn: ' + esc(r.thuDenNgay) + ')') : '(Xe mới chưa thu)'}</span>`;
         return `
           <tr>
-            <td>${cardTagHtml(r.soTheXe)}</td>
-            <td><strong>${esc(r.bienSoXe)}</strong></td>
-            <td>${esc(r.tenXe || '-')}</td>
-            <td style="font-weight:600;">${esc(r.hoTen)}</td>
-            <td>${esc(r.mssv || '')}</td>
+            <td>${r.soTheXe && !r.soTheXe.startsWith('(') ? cardTagHtml(r.soTheXe) : `<span style="font-size:11.5px;color:var(--muted);">${esc(r.soTheXe)}</span>`}</td>
+            <td>${vehicleZoneBadgeHtml(r.phanLoaiXe)}</td>
+            <td><strong>${esc(r.mssv)}</strong></td>
+            <td style="font-weight:600;">${esc(r.hoTen || '-')}</td>
             <td><strong>${esc(r.phong || '')}</strong></td>
+            <td>${esc(r.tenXe || '')}</td>
             <td>${esc(r.ngayDangKy || '-')}</td>
             <td>${Number(r.mucPhiThang || 0).toLocaleString('vi-VN')} đ</td>
             <td>${stHtml}</td>
@@ -2608,6 +2776,11 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
           if ((val === undefined || val === '') && k === 'QUYEN_BAM_THANH_TOAN') val = 'admin,ke_toan,nguoi_thanh_toan';
           if ((val === undefined || val === '') && k === 'BANKOPENAPI_BASE_URL') val = 'https://app.bankopenapi.com/api/v1';
           if ((val === undefined || val === '') && k === 'NGAN_HANG_BIN') val = '970403';
+          if ((val === undefined || val === '') && k === 'TIEU_DE_DANG_NHAP') val = getSavedLoginBranding().title;
+          if ((val === undefined || val === '') && k === 'MO_TA_DANG_NHAP') val = getSavedLoginBranding().subtitle;
+          if ((val === undefined || val === '') && k === 'HAN_CUOI_DOT_THU') val = getConfiguredCutoffDateVn();
+          if ((val === undefined || val === '') && k === 'TU_DONG_TAO_PHIEU_XE_MOI') val = 'CO';
+          if ((val === undefined || val === '') && k === 'TU_DONG_GUI_MAIL_XE_MOI') val = 'CO';
           el.value = val ?? '';
         }
       });
@@ -2626,10 +2799,59 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
           badgeEl.style.color = '#b45309';
         }
       }
+      const cutoffVn = getConfiguredCutoffDateVn();
+      const cutIsoEl = document.getElementById('inpSettingCutoffIso');
+      if (cutIsoEl) cutIsoEl.value = vnToIso(cutoffVn);
+      const hidCutEl = document.getElementById('set_HAN_CUOI_DOT_THU');
+      if (hidCutEl) hidCutEl.value = cutoffVn;
+      const testMailEl = document.getElementById('inpTestNewVehEmail');
+      if (testMailEl && !testMailEl.value && STATE.user && STATE.user.email) {
+        testMailEl.value = STATE.user.email;
+      }
+      syncBatchNewCutoffDisplay();
+      updateQuickAutoMailButtonUi();
+
       const keyIn = document.getElementById('boaApiKeyInput');
       const secIn = document.getElementById('boaWebhookSecretInput');
       if (keyIn) keyIn.value = '';
       if (secIn) secIn.value = '';
+    }
+
+    function getConfiguredCutoffDateVn() {
+      const fromSet = (STATE.settings && STATE.settings.HAN_CUOI_DOT_THU) ? String(STATE.settings.HAN_CUOI_DOT_THU).trim() : '';
+      if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(fromSet)) return fromSet;
+      const hk1 = (STATE.settings && STATE.settings.HK1_DEN_NGAY) ? String(STATE.settings.HK1_DEN_NGAY).trim() : '';
+      if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(hk1)) return hk1;
+      return '31/01/2027';
+    }
+
+    function onSettingCutoffDateChange() {
+      const isoEl = document.getElementById('inpSettingCutoffIso');
+      const hidEl = document.getElementById('set_HAN_CUOI_DOT_THU');
+      if (isoEl && isoEl.value && hidEl) {
+        hidEl.value = isoToVn(isoEl.value);
+      }
+    }
+
+    function setSettingCutoffPreset(which) {
+      let vn = '31/01/2027';
+      if (which === 'HK1') vn = (STATE.settings && STATE.settings.HK1_DEN_NGAY) || '31/01/2027';
+      else if (which === 'HK2') vn = (STATE.settings && STATE.settings.HK2_DEN_NGAY) || '30/06/2027';
+      else if (which === 'HE') vn = (STATE.settings && STATE.settings.HKHE_DEN_NGAY) || '31/08/2027';
+      const isoEl = document.getElementById('inpSettingCutoffIso');
+      const hidEl = document.getElementById('set_HAN_CUOI_DOT_THU');
+      if (isoEl) isoEl.value = vnToIso(vn);
+      if (hidEl) hidEl.value = vn;
+      showToast('Đã chọn mốc hạn cuối đợt thu: ' + vn + ' (Bấm Lưu cài đặt để áp dụng)');
+    }
+
+    function syncBatchNewCutoffDisplay() {
+      const vn = getConfiguredCutoffDateVn();
+      const iso = vnToIso(vn);
+      const hidBatch = document.getElementById('batchNewEndDate');
+      if (hidBatch) hidBatch.value = iso;
+      const lbl = document.getElementById('uiBatchCutoffFromSettings');
+      if (lbl) lbl.textContent = vn;
     }
 
     function fillCurrentWebAppPaymentLink() {
@@ -2678,11 +2900,15 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
           return await adminSaveAndTestGasUrl();
         }
       }
+      onSettingCutoffDateChange();
       const payload = {};
       SETTING_KEYS.forEach(k => {
         const el = document.getElementById('set_' + k);
         if (el) payload[k] = el.value;
       });
+      if (payload.TIEU_DE_DANG_NHAP !== undefined || payload.MO_TA_DANG_NHAP !== undefined) {
+        applyLoginScreenBranding(payload.TIEU_DE_DANG_NHAP, payload.MO_TA_DANG_NHAP, true);
+      }
       const apiKeyIn = document.getElementById('boaApiKeyInput').value.trim();
       const whSecIn = document.getElementById('boaWebhookSecretInput').value.trim();
       if (apiKeyIn) payload.BANKOPENAPI_API_KEY_INPUT = apiKeyIn;
@@ -3015,87 +3241,6 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       }
     }
 
-    function switchLoginPortalView(viewMode) {
-      stopQrPolling();
-      const isStudent = viewMode === 'STUDENT';
-      $cls('btnPortalStaff').toggle('active', !isStudent);
-      $cls('btnPortalStudent').toggle('active', isStudent);
-      $cls('staffLoginPanel').toggle('hidden', isStudent);
-      $cls('studentLookupPanel').toggle('hidden', !isStudent);
-    }
-
-    function quickFillStudentLookup(val) {
-      document.getElementById('pubInvoiceQuery').value = val;
-      runPublicInvoiceLookup();
-    }
-
-    async function runPublicInvoiceLookup(autoOpenMaGD = '') {
-      stopQrPolling();
-      const q = document.getElementById('pubInvoiceQuery').value.trim();
-      const resBox = document.getElementById('pubLookupResultArea');
-      const qrBox = document.getElementById('pubQrPaymentBox');
-      if (qrBox) qrBox.classList.add('hidden');
-      qrBox.innerHTML = '';
-
-      if (!q) return showToast('Vui lòng nhập MSSV, Số thẻ xe, Biển số hoặc Mã phiếu thu.');
-      resBox.innerHTML = '<div style="padding:12px;text-align:center;color:var(--muted);font-size:13px;">Đang tra cứu hóa đơn...</div>';
-
-      try {
-        const res = await apiCall('publicLookupInvoices', { query: q });
-        if (!res.ok) {
-          resBox.innerHTML = `<div style="padding:12px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;color:#b91c1c;font-size:12.5px;">${esc(res.message)}</div>`;
-          return;
-        }
-
-        const unpaid = res.unpaidInvoices || [];
-        const paid = res.recentPaidInvoices || [];
-        let htmlOut = '';
-
-        if (unpaid.length > 0) {
-          htmlOut += `<div style="font-size:12.5px;font-weight:700;color:#b45309;margin:8px 0 6px;">⏳ Có ${unpaid.length} hóa đơn chưa thanh toán:</div>`;
-          htmlOut += unpaid.map(inv => `
-            <div style="border:1.5px solid #fde68a;background:#fffbeb;border-radius:10px;padding:10px 12px;margin-bottom:8px;">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                <div>
-                  <strong style="color:var(--primary);font-size:13.5px;">${esc(inv.maGD)}</strong> •
-                  <span class="badge badge-service">${esc(inv.tenDichVu)}</span>
-                </div>
-                <strong style="color:#b91c1c;font-size:14.5px;">${Number(inv.thanhTien).toLocaleString('vi-VN')} đ</strong>
-              </div>
-              <div style="font-size:12px;color:#334155;margin-top:4px;">
-                Họ tên: <strong>${esc(inv.hoTen || '-')}</strong> ${inv.phong ? ('(Phòng ' + esc(inv.phong) + ')') : ''}
-                ${inv.soTheXe ? ('• Thẻ: <strong>' + esc(inv.soTheXe) + '</strong>') : ''}
-              </div>
-              <div style="font-size:12px;color:var(--muted);margin-top:2px;">
-                Kỳ: ${esc(inv.kyMoTa)} • Hạn mới sau thanh toán: <strong style="color:var(--success);">${esc(inv.hanMoi)}</strong>
-              </div>
-              <div style="margin-top:8px;text-align:right;">
-                <button type="button" class="btn btn-primary btn-sm" onclick="loadStudentInvoiceQr('${esc(inv.maGD)}', 'pubQrPaymentBox')">📱 Bấm lấy mã QR thanh toán</button>
-              </div>
-            </div>
-          `).join('');
-        } else {
-          htmlOut += `<div style="padding:12px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;color:#166534;font-size:13px;font-weight:600;margin-bottom:8px;">✅ Bạn không còn hóa đơn nợ nào chưa thanh toán!</div>`;
-        }
-
-        if (paid.length > 0) {
-          htmlOut += `<div style="font-size:11.5px;color:var(--muted);margin-top:6px;">Hóa đơn đã thanh toán gần đây: ` +
-            paid.map(p => `${esc(p.maGD)} (${Number(p.thanhTien).toLocaleString('vi-VN')}đ — Hạn: ${esc(p.hanMoi)})`).join(' • ') +
-            `</div>`;
-        }
-
-        resBox.innerHTML = htmlOut;
-
-        if (autoOpenMaGD && unpaid.some(x => x.maGD.toUpperCase() === autoOpenMaGD.toUpperCase())) {
-          loadStudentInvoiceQr(autoOpenMaGD, 'pubQrPaymentBox');
-        } else if (unpaid.length === 1) {
-          loadStudentInvoiceQr(unpaid[0].maGD, 'pubQrPaymentBox');
-        }
-      } catch (err) {
-        resBox.innerHTML = `<div style="padding:10px;color:var(--danger);font-size:12.5px;">Lỗi tra cứu: ${esc(err.message || err)}</div>`;
-      }
-    }
-
     function buildQrPaymentCardHtml(qrData, containerId) {
       const svgHtml = renderQrSvgFromPayload(qrData.qrPayload);
       const isBoa = qrData.provider === 'BANKOPENAPI';
@@ -3187,16 +3332,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
                 <div style="font-size:13.5px;color:#047857;margin-top:4px;">Hạn mới đã cập nhật: <strong>${esc(res.hanMoi || 'Thành công')}</strong></div>
               </div>`;
           }
-          if (!$cls('loginScreen').contains('hidden')) {
-            const qVal = document.getElementById('pubInvoiceQuery').value.trim();
-            if (qVal) {
-              const listRes = await apiCall('publicLookupInvoices', { query: qVal });
-              if (listRes.ok && (listRes.unpaidInvoices || []).length === 0) {
-                document.getElementById('pubLookupResultArea').innerHTML =
-                  '<div style="padding:12px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;color:#166534;font-size:13px;font-weight:700;">✅ Tất cả hóa đơn của bạn đã được thanh toán &amp; cập nhật hạn mới!</div>';
-              }
-            }
-          } else if (STATE.token) {
+          if (STATE.token) {
             await refreshAllData(true);
           }
           showToast(res.message);
@@ -3298,12 +3434,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     let BATCH_ACTIVE_SOURCE = 'EXCEL'; // 'EXCEL' | 'OVERDUE' | 'NEW'
 
     function getDefaultNewVehicleEndDateIso() {
-      const hk1Den = vnToIso((STATE.settings && STATE.settings.HK1_DEN_NGAY) || '');
-      const hk2Den = vnToIso((STATE.settings && STATE.settings.HK2_DEN_NGAY) || '');
-      const tIso = todayIso();
-      if (hk1Den && hk1Den >= tIso) return hk1Den;
-      if (hk2Den && hk2Den >= tIso) return hk2Den;
-      return hk1Den || '2027-01-31';
+      return vnToIso(getConfiguredCutoffDateVn()) || '2027-01-31';
     }
 
     function initBatchDefaultsIfEmpty() {
@@ -3311,8 +3442,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       if (defTu && !defTu.value) defTu.value = todayIso();
       const asOf = document.getElementById('batchOverdueAsOf');
       if (asOf && !asOf.value) asOf.value = todayIso();
-      const newEnd = document.getElementById('batchNewEndDate');
-      if (newEnd && !newEnd.value) newEnd.value = getDefaultNewVehicleEndDateIso();
+      syncBatchNewCutoffDisplay();
     }
 
     function openBatchFromVehiclesTab() {
@@ -4718,7 +4848,6 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     }
 
     async function openDataSvModal() {
-      const simSvBox = document.getElementById('demoDataSvSimBox'); if (simSvBox) simSvBox.classList.toggle('hidden', isGasEnv() || isSameOriginGatewayEnv());
       $cls('dataSvModal').add('show');
       renderDataSvModalTable();
       if (!STATE.dataSvPreview || !STATE.dataSvPreview.length) {
@@ -5088,7 +5217,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       _RUNTIME_CONFIG_PROBED = true;
       if (!isSameOriginGatewayEnv()) return;
       try {
-        const resp = await fetch('/api-config.json?t=' + Date.now(), { cache: 'no-store' });
+        const resp = await fetch(window.location.origin + '/api-config.json?t=' + Date.now(), { cache: 'no-store' });
         if (resp && resp.ok) {
           const data = await resp.json();
           if (data && isDirectGasExecUrl(data.gasApiUrl)) {
@@ -5150,7 +5279,8 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       if (!isDirectGasUrlBroad(targetUrl)) {
         return showToast('Hãy dán link Web App (/exec) hợp lệ vào ô bên trên trước khi tải config.js.');
       }
-      const cfgText = `/* Cấu hình cố định URL Google Apps Script 1 lần cho toàn bộ trình duyệt & thiết bị truy cập dichvu.ktxhcmue.com */\nwindow.KTX_CONFIG = {\n  GAS_API_URL: '${targetUrl}',\n  SOURCE: 'CONFIG_JS'\n};\n`;
+      const br = getSavedLoginBranding();
+      const cfgText = `/* Cấu hình cố định URL Google Apps Script & Tiêu đề trang đăng nhập cho toàn bộ trình duyệt */\nwindow.KTX_CONFIG = {\n  GAS_API_URL: ${JSON.stringify(targetUrl)},\n  LOGIN_TITLE: ${JSON.stringify(br.title)},\n  LOGIN_SUBTITLE: ${JSON.stringify(br.subtitle)},\n  SOURCE: 'CONFIG_JS'\n};\n`;
       const blob = new Blob([cfgText], { type: 'application/javascript;charset=utf-8' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);

@@ -7,6 +7,6 @@
  *   Dán link .../exec vào giữa cặp nháy đơn ở dòng GAS_API_URL bên dưới rồi Commit lên GitHub.
  * ============================================================================ */
 window.KTX_CONFIG = {
-  GAS_API_URL: 'https://script.google.com/macros/s/AKfycbyU34Za9aGk4SbHcyF-aeCcQmvBgM-c5tVQoHy2c1ealAyKX4tB8lglfXYg9Fyrls56/exec',
+  GAS_API_URL: '',
   SOURCE: 'CONFIG_JS'
 };

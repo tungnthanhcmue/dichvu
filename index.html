@@ -3,35 +3,31 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Quản Lý Phí Dịch Vụ &amp; Sạc Xe Điện - KTX HCMUE</title>
-  <link rel="stylesheet" href="./style.css?v=5.9.0">
+  <title>Quản Trị Hệ Thống Phí Dịch Vụ &amp; Bãi Xe - KTX HCMUE</title>
+  <link rel="stylesheet" href="./style.css?v=6.2.0">
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
 <body>
 
-  <!-- MÀN HÌNH ĐĂNG NHẬP & CỔNG SINH VIÊN TRA CỨU HÓA ĐƠN QUÉT MÃ QR THANH TOÁN -->
+  <!-- MÀN HÌNH ĐĂNG NHẬP QUẢN TRỊ HỆ THỐNG -->
   <div id="loginScreen" class="login-wrap">
-    <div class="login-card" style="max-width:520px;">
+    <div class="login-card" style="max-width:460px;">
       <div class="login-title">
-        <h1>KÝ TÚC XÁ HCMUE</h1>
-        <p>Quản Lý Phí Dịch Vụ &amp; Bãi Xe • Tra Cứu Hóa Đơn VietQR • Gạch Nợ Tự Động BankOpenAPI</p>
-
+        <h1 id="uiLoginTitle">KÝ TÚC XÁ HCMUE</h1>
+        <p id="uiLoginSubtitle">Hệ Thống Quản Lý Phí Dịch Vụ &amp; Bãi Xe</p>
       </div>
 
-      <!-- Chuyển đổi giữa Đăng nhập Quản trị và Sinh viên tra cứu Hóa đơn QR -->
       <div class="mode-tabs" style="margin-bottom:14px;">
-        <button type="button" id="btnPortalStaff" class="mode-tab active" onclick="switchLoginPortalView('STAFF')">🔐 Quản trị / Thu ngân</button>
-        <button type="button" id="btnPortalStudent" class="mode-tab" onclick="switchLoginPortalView('STUDENT')">🔍 Tra cứu Hóa đơn &amp; Mã QR</button>
+        <div id="btnPortalStaff" class="mode-tab active" style="cursor:default;">🔐 Quản trị hệ thống</div>
       </div>
 
-      <!-- Khối 1: Đăng nhập Cán bộ / Quản trị -->
       <div id="staffLoginPanel">
         <div class="mode-tabs">
           <button type="button" id="tabModePass" class="mode-tab active" onclick="switchLoginMode('pass')">Mật khẩu</button>
           <button type="button" id="tabModeOtp" class="mode-tab" onclick="switchLoginMode('otp')">Mã OTP Gmail</button>
         </div>
         <div class="form-group">
-          <label for="loginEmail">Email tài khoản công vụ</label>
+          <label for="loginEmail">Email tài khoản</label>
           <input type="email" id="loginEmail" class="form-control" placeholder="Nhập email được phân quyền" autocomplete="username">
         </div>
         <div id="passGroup" class="form-group">
@@ -46,24 +42,6 @@
           </div>
           <button type="button" class="btn btn-primary" style="width:100%" onclick="doVerifyOtp()">Xác nhận OTP</button>
         </div>
-        <div style="margin-top:12px;text-align:center;">
-          <button type="button" class="btn btn-ev btn-sm" style="width:100%;justify-content:center;" onclick="switchLoginPortalView('STUDENT')">
-            📱 Sinh viên bấm vào đây để Tra cứu Hóa đơn chưa thanh toán &amp; Quét mã QR
-          </button>
-        </div>
-        </div>
-
-      <!-- Khối 2: Sinh viên & Khách gửi xe Tra cứu Hóa đơn chưa thanh toán -> Hiện mã VietQR -->
-      <div id="studentLookupPanel" class="hidden">
-        <div style="font-size:12.5px;color:#0f4c81;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:9px 12px;margin-bottom:10px;line-height:1.45;">
-          Nhập <strong>MSSV</strong>, <strong>Số thẻ xe</strong> (VD: <code>T001</code>, <code>S001</code>, <code>T402</code>), <strong>Biển số xe</strong> hoặc <strong>Mã phiếu thu</strong> để xem hóa đơn chưa thanh toán và lấy mã <strong>VietQR</strong>.
-        </div>
-        <div style="display:flex;gap:8px;margin-bottom:8px;">
-          <input type="text" id="pubInvoiceQuery" class="form-control" placeholder="Nhập MSSV / Số thẻ xe (VD: T402) / Mã PT..." onkeydown="if(event.key==='Enter') runPublicInvoiceLookup()">
-          <button type="button" class="btn btn-primary" id="btnPubLookup" onclick="runPublicInvoiceLookup()" style="white-space:nowrap;">Tra cứu</button>
-        </div>
-        <div id="pubLookupResultArea"></div>
-        <div id="pubQrPaymentBox" class="qr-box-card hidden"></div>
       </div>
     </div>
   </div>
@@ -75,7 +53,7 @@
         <div class="brand-badge">HCMUE</div>
         <div class="brand-text">
           <h2>HỆ THỐNG QUẢN LÝ PHÍ DỊCH VỤ &amp; BÃI XE KÝ TÚC XÁ</h2>
-          <span>Thẻ xe theo Phòng (T/S) • Xe ngoài L1/L2/L3 (T401–T599) • Xe khách Tiếng Anh AV &amp; TA (0đ, Không hết hạn) • Đồng bộ DS Xe Cũ &amp; DataSV</span>
+          <span>Thẻ xe theo Phòng (T/S) • Xe ngoài L1/L2/L3 (T401–T599) • Xe khách Tiếng Anh AV &amp; TA (0đ, Không hết hạn) • Đồng bộ APIXE &amp; DataSV</span>
         </div>
       </div>
       <div class="user-box">
@@ -546,17 +524,13 @@
               &nbsp;&nbsp;+ Đăng ký <strong>trước ngày 16</strong> (ngày <code>01</code> đến <code>15</code>): tháng đăng ký tính <strong>đủ 1 tháng</strong> <em>(VD: ĐK <code>10/09/2026</code> hoặc <code>15/09/2026</code> thu đến <code>31/01/2027</code> = <strong>5 tháng</strong>)</em>.<br>
               &nbsp;&nbsp;+ Đăng ký <strong>sau ngày 16</strong> (từ ngày <code>16</code> đến cuối tháng): tháng đăng ký tính <strong>0,5 tháng</strong> <em>(VD: ĐK <code>17/09/2026</code> thu đến <code>31/01/2027</code> = <strong>4,5 tháng</strong>)</em>.
             </div>
+            <input type="hidden" id="batchNewEndDate">
             <div class="form-grid" style="align-items:end;">
-              <div class="form-group">
-                <label for="batchNewEndDate">Hạn cuối của đợt thu (VD: 31/01/2027) *</label>
-                <input type="date" id="batchNewEndDate" class="form-control" onchange="onNewBatchEndDateChange()" style="font-weight:700;color:var(--primary);">
-              </div>
-              <div class="form-group">
-                <label>Chọn nhanh mốc hạn cuối đợt thu</label>
-                <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                  <button type="button" class="btn btn-outline btn-sm" onclick="setNewBatchEndDatePreset('2027-01-31')">31/01/2027 (HK1)</button>
-                  <button type="button" class="btn btn-outline btn-sm" onclick="setNewBatchEndDatePreset('2027-06-30')">30/06/2027 (HK2)</button>
-                  <button type="button" class="btn btn-outline btn-sm" onclick="setNewBatchEndDatePreset('2027-08-31')">31/08/2027 (Hè)</button>
+              <div class="form-group" style="grid-column: span 2;">
+                <label>Hạn cuối của đợt thu (Đang lấy tự động từ Tab 5 &rarr; Cài đặt)</label>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 12px;background:#eff6ff;border:1.5px solid #93c5fd;border-radius:9px;">
+                  <span style="font-size:13.5px;color:#1e3a8a;">📅 Hạn cuối đợt thu đang áp dụng: <strong id="uiBatchCutoffFromSettings">31/01/2027</strong></span>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="switchTab('tabSettings')">⚙️ Sửa hạn cuối đợt thu trong Cài đặt</button>
                 </div>
               </div>
               <div class="form-group">
@@ -695,20 +669,24 @@
               </div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-outline btn-sm" onclick="runSyncDsXeCuNow()">Đồng bộ DS Xe Cũ</button>
-              <button type="button" class="btn btn-outline btn-sm" onclick="openDsXeCuModal()">Đối soát DS Xe Cũ</button>
-              <button type="button" class="btn btn-ev btn-sm" onclick="openBatchFromVehiclesTab()">Thu hàng loạt (Hết hạn / Xe mới)</button>
-              <button type="button" class="btn btn-primary btn-sm" id="btnAddVehicle" onclick="openVehicleModal()">+ Cấp thẻ &amp; Thêm xe mới</button>
-              <button type="button" class="btn btn-warning btn-sm" id="btnSendReminders" onclick="sendSelectedReminders()">Gửi mail nhắc các xe quá hạn đã chọn</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="runSyncApiXeNow()">🔄 Đồng bộ APIXE &amp; Tạo phiếu xe mới</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="openApiXeModal()">📋 Đối soát sheet APIXE</button>
+              <button type="button" class="btn btn-ev btn-sm" onclick="sendManualRemindNewVehicles()">📧 Gửi mail nhắc SV đóng tiền xe mới</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="openBatchFromVehiclesTab()">Thu hàng loạt</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btnAddVehicle" onclick="openVehicleModal()">+ Cấp thẻ &amp; Thêm xe</button>
+              <button type="button" class="btn btn-warning btn-sm" id="btnSendReminders" onclick="sendSelectedReminders()">Gửi mail nhắc xe quá hạn đã chọn</button>
             </div>
           </div>
 
-          <div class="status-banner" id="dsXeCuSyncBanner" style="background:#fefce8;border-color:#fde68a;">
-            <div style="line-height:1.45;">
-              <strong style="color:#92400e;">Đồng bộ <code>DS Xe Cũ</code> &rarr; <code>DataXe</code> (F&rarr;A Số thẻ, E&rarr;C MSSV, B&rarr;D Họ tên, A&rarr;E Phòng [trống nếu ko có], G&rarr;F Biển số, H&rarr;G Tên xe, M&rarr;Q Ngày ĐK; Cột I &amp; M để Admin điền tay):</strong>
-              <span id="uiOldVehSyncText" style="color:#1e293b;">Mức phí lấy theo đơn giá • Xóa ở DS Xe Cũ vẫn giữ tại DataXe trừ khi Admin Hủy xe.</span>
+          <div class="status-banner" id="apiXeSyncBanner" style="background:#f0fdf4;border-color:#86efac;flex-wrap:wrap;gap:8px;">
+            <div style="line-height:1.5;flex:1;min-width:260px;">
+              <strong style="color:#166534;">Đồng bộ tự động <code>APIXE</code> &rarr; <code>DataXe</code> (Đã tắt hẳn DS Xe Cũ):</strong>
+              <span id="uiApiXeSyncText" style="color:#1e293b;">B&rarr;C (MSSV), C&rarr;D (Họ tên), D bỏ qua, G&rarr;G (Tên xe), A&rarr;E (Phòng), M&rarr;Q (Ngày ĐK), Cột B tự phân loại • Xe xóa khỏi APIXE vẫn giữ nguyên &amp; ghi Cột R <em>"Đã xóa khỏi hệ thống"</em> • Xe mới tự tạo phiếu theo Hạn đợt thu trong Cài đặt.</span>
             </div>
-            <span class="badge badge-mode" id="uiOldVehSyncBadge">Đồng bộ thường xuyên</span>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" id="btnQuickToggleAutoMail" onclick="quickToggleAutoMailNewVeh()">🟢 Gửi mail tự động: ĐANG BẬT</button>
+              <span class="badge badge-paid" id="uiApiXeSyncBadge">Quét MSSV tự động</span>
+            </div>
           </div>
 
           <!-- Thống kê sức chứa từng dải số thẻ -->
@@ -736,7 +714,8 @@
               <option value="CON_HAN_GUI">Còn hạn / Không hết hạn (AV, TA)</option>
               <option value="QUA_HAN_SAC">⚡ Xe điện quá hạn / chưa đóng tiền sạc</option>
               <option value="CON_HAN_SAC">⚡ Xe điện còn hạn sạc</option>
-              <option value="DA_HUY">Xe đã hủy (Xem Ngày hủy)</option>
+              <option value="DA_XOA_APIXE">⚠️ Xe đã xóa khỏi APIXE (Ghi chú Cột R)</option>
+              <option value="DA_HUY">Xe đã hủy bởi Admin (Xem Ngày hủy)</option>
               <option value="ALL_WITH_CANCELLED">Tất cả (Gồm cả xe đang gửi &amp; đã hủy)</option>
             </select>
             <button type="button" class="btn btn-outline btn-sm" onclick="selectAllOverdueVehicles()">Chọn tất cả xe quá hạn</button>
@@ -959,6 +938,79 @@
           </div>
         </div>
 
+        <div class="card" style="border:1.5px solid #cbd5e1;">
+          <div class="card-header" style="flex-wrap:wrap;gap:8px;">
+            <span class="card-title">0B. 🖥️ Giao Diện &amp; Tiêu Đề Trang Đăng Nhập</span>
+            <button type="button" class="btn btn-primary btn-sm" onclick="saveAppSettings()">💾 Lưu tiêu đề đăng nhập</button>
+          </div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="set_TIEU_DE_DANG_NHAP">Tiêu đề chính trang đăng nhập</label>
+              <input type="text" id="set_TIEU_DE_DANG_NHAP" class="form-control" placeholder="KÝ TÚC XÁ HCMUE">
+            </div>
+            <div class="form-group">
+              <label for="set_MO_TA_DANG_NHAP">Dòng mô tả dưới tiêu đề trang đăng nhập</label>
+              <input type="text" id="set_MO_TA_DANG_NHAP" class="form-control" placeholder="Hệ Thống Quản Lý Phí Dịch Vụ &amp; Bãi Xe">
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="border:1.5px solid #86efac;background:linear-gradient(180deg,#f0fdf4 0%,#ffffff 100%);">
+          <div class="card-header" style="flex-wrap:wrap;gap:8px;">
+            <span class="card-title">0C. 🚗 Đồng Bộ APIXE, Cài Đặt Hạn Cuối Đợt Thu &amp; Gửi Mail Đề Nghị Đóng Tiền Xe Mới</span>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="runSyncApiXeNow()">🔄 Quét APIXE &amp; Tạo phiếu xe mới ngay</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="saveAppSettings()">💾 Lưu cài đặt đợt thu &amp; gửi mail</button>
+            </div>
+          </div>
+          <div style="font-size:12.5px;color:#14532d;margin-bottom:10px;line-height:1.5;">
+            <strong>Xe mới</strong> là xe chưa có ngày đóng tiền đầu tiên (Cột I <code>ThuDenNgay</code> trong <code>DataXe</code> đang trống). Khi quét thấy MSSV xe mới từ <code>APIXE</code>, hệ thống tự lập phiếu thu tính từ Ngày đăng ký (Cột Q) đến <strong>Hạn cuối của đợt thu</strong> bên dưới và gửi Email đề nghị sinh viên đóng tiền.
+          </div>
+
+          <input type="hidden" id="set_HAN_CUOI_DOT_THU">
+          <div class="form-grid" style="align-items:end;">
+            <div class="form-group">
+              <label for="inpSettingCutoffIso">Hạn cuối của đợt thu (VD: 31/01/2027) *</label>
+              <input type="date" id="inpSettingCutoffIso" class="form-control" onchange="onSettingCutoffDateChange()" style="font-weight:700;color:var(--primary);">
+            </div>
+            <div class="form-group">
+              <label>Chọn nhanh mốc hạn cuối đợt thu</label>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-outline btn-sm" onclick="setSettingCutoffPreset('HK1')">31/01/2027 (HK1)</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="setSettingCutoffPreset('HK2')">30/06/2027 (HK2)</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="setSettingCutoffPreset('HE')">31/08/2027 (Hè)</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="set_TU_DONG_TAO_PHIEU_XE_MOI">Tự động tạo phiếu thu khi có xe mới</label>
+              <select id="set_TU_DONG_TAO_PHIEU_XE_MOI" class="form-control">
+                <option value="CO">🟢 BẬT — Tự tạo phiếu thu chờ thanh toán cho xe mới</option>
+                <option value="KHONG">⚪ TẮT — Không tự tạo phiếu thu</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="set_TU_DONG_GUI_MAIL_XE_MOI">Bật / Tắt tự động gửi Email cho sinh viên có xe mới</label>
+              <select id="set_TU_DONG_GUI_MAIL_XE_MOI" class="form-control" onchange="updateQuickAutoMailButtonUi()">
+                <option value="CO">🟢 BẬT — Tự động gửi mail đề nghị đóng tiền ngay khi có xe mới</option>
+                <option value="KHONG">⚪ TẮT — Tạm ngưng gửi tự động (chỉ gửi Test / gửi nhắc thủ công)</option>
+              </select>
+            </div>
+          </div>
+
+          <div style="margin-top:10px;padding:10px 12px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;display:flex;justify-content:space-between;align-items:end;flex-wrap:wrap;gap:10px;">
+            <div style="flex:1;min-width:260px;">
+              <label for="inpTestNewVehEmail" style="display:block;font-size:12px;font-weight:700;color:var(--primary);margin-bottom:4px;">🧪 Gửi Email thủ công để Test mẫu mail &amp; link VietQR trước khi gửi thật</label>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input type="email" id="inpTestNewVehEmail" class="form-control" style="flex:1;min-width:220px;" placeholder="Nhập email nhận thử (VD: email của bạn)">
+                <button type="button" class="btn btn-outline btn-sm" onclick="sendTestNewVehicleEmailUi()">📨 Gửi mail Test ngay</button>
+              </div>
+            </div>
+            <div>
+              <button type="button" class="btn btn-ev btn-sm" onclick="sendManualRemindNewVehicles()">📧 Gửi thủ công nhắc tất cả SV có xe mới chưa đóng tiền</button>
+            </div>
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-header"><span class="card-title">1. Đơn Giá Gửi Xe Nội Trú, 4 Loại Xe Ngoài (Gồm Loại 4 - Sacombank), Sạc Xe Điện &amp; Dịch Vụ Khác</span></div>
           <div class="form-grid">
@@ -1029,7 +1081,7 @@
             <div class="form-group" style="grid-column: span 2;">
               <label for="set_LINK_THANH_TOAN">Đường link bấm thanh toán trong Email (Hỗ trợ gắn tự động ?pay=Mã_Phiếu để mở thẳng mã VietQR)</label>
               <div style="display:flex;gap:8px;">
-                <input type="text" id="set_LINK_THANH_TOAN" class="form-control" placeholder="https://dichvu.ktxhcmue.com">
+                <input type="text" id="set_LINK_THANH_TOAN" class="form-control" placeholder="https://tracuu.ktxhcmue.com">
                 <button type="button" class="btn btn-outline btn-sm" onclick="fillCurrentWebAppPaymentLink()" style="white-space:nowrap;">Lấy link Web App hiện tại</button>
               </div>
             </div>
@@ -1283,7 +1335,7 @@
           </div>
         </div>
         <div class="form-group">
-          <label for="vehBienSo">Biển số xe *</label>
+          <label for="vehBienSo">Biển số xe (Để trống nếu xe từ APIXE chưa có)</label>
           <input type="text" id="vehBienSo" class="form-control" placeholder="59-X3 123.45">
         </div>
         <div class="form-group">
@@ -1441,24 +1493,24 @@
     </div>
   </div>
 
-  <!-- MODAL ĐỐI SOÁT SHEET NGUỒN "DS Xe Cũ" -> "DataXe" -->
-  <div id="dsXeCuModal" class="modal-backdrop">
-    <div class="modal" style="max-width:860px;">
+  <!-- MODAL ĐỐI SOÁT SHEET NGUỒN "APIXE" -> "DataXe" -->
+  <div id="apiXeModal" class="modal-backdrop">
+    <div class="modal" style="max-width:900px;">
       <div class="card-header">
         <div>
-          <span class="card-title">Đối Soát Đồng Bộ Thường Xuyên `DS Xe Cũ` &rarr; `DataXe`</span>
+          <span class="card-title">Đối Soát Đồng Bộ Tự Động `APIXE` &rarr; `DataXe` (Đã Tắt Hẳn `DS Xe Cũ`)</span>
           <div style="font-size:12px;color:var(--muted);margin-top:3px;">
-            Khi dòng xe trong <code>DS Xe Cũ</code> bị xóa thì vẫn giữ nguyên ở <code>DataXe</code>, trừ khi Admin thực hiện lệnh <strong>Hủy xe</strong> (ghi nhận Ngày hủy).
+            Quét MSSV Cột B <code>APIXE</code> so với Cột C <code>DataXe</code> • Xe bị xóa khỏi <code>APIXE</code> vẫn giữ nguyên tại <code>DataXe</code> và ghi Cột R: <strong>Đã xóa khỏi hệ thống</strong>.
           </div>
         </div>
-        <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('dsXeCuModal')">Đóng</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('apiXeModal')">Đóng</button>
       </div>
 
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-        <span style="font-size:12.5px;color:var(--muted);" id="dsXeCuCountLabel"></span>
+        <span style="font-size:12.5px;color:var(--muted);" id="apiXeCountLabel"></span>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="btn btn-ev btn-sm" onclick="runSyncDsXeCuNow(false)">Đồng bộ DS Xe Cũ sang DataXe ngay</button>
-          <button type="button" class="btn btn-primary btn-sm" onclick="runSyncDsXeCuNow(true)" title="Cập nhật lại đúng các cột A->E, B->D, E->C, F->A, G->F, H->G, M->Q và dọn dòng bị lệch cột trước đó (giữ nguyên Cột I & Cột M do Admin điền tay)">Đồng bộ &amp; Chuẩn hóa lại cột từ DS Xe Cũ</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="runSyncApiXeNow()">🔄 Đồng bộ APIXE &amp; Tạo phiếu xe mới ngay</button>
+          <button type="button" class="btn btn-ev btn-sm" onclick="sendManualRemindNewVehicles()">📧 Gửi mail nhắc SV có xe mới chưa đóng tiền</button>
         </div>
       </div>
 
@@ -1466,18 +1518,18 @@
         <table>
           <thead>
             <tr>
-              <th>Cột F (&rarr; A:Số thẻ)</th>
-              <th>Cột G (&rarr; F:Biển số)</th>
-              <th>Cột H (&rarr; G:Tên xe)</th>
-              <th>Cột B (&rarr; D:Họ tên)</th>
-              <th>Cột E (&rarr; C:MSSV)</th>
-              <th>Cột A (&rarr; E:Phòng)</th>
-              <th>Cột M (&rarr; Q:Ngày ĐK)</th>
+              <th>Số thẻ (&rarr; Cột A)</th>
+              <th>Phân loại (&rarr; Cột B)</th>
+              <th>Cột B APIXE (&rarr; C:MSSV)</th>
+              <th>Cột C APIXE (&rarr; D:Họ tên)</th>
+              <th>Cột A APIXE (&rarr; E:Phòng)</th>
+              <th>Cột G APIXE (&rarr; G:Tên xe)</th>
+              <th>Cột M APIXE (&rarr; Q:Ngày ĐK)</th>
               <th>Đơn giá (&rarr; H)</th>
-              <th>Trạng thái tại DataXe</th>
+              <th>Trạng thái đồng bộ</th>
             </tr>
           </thead>
-          <tbody id="dsXeCuModalBody"></tbody>
+          <tbody id="apiXeModalBody"></tbody>
         </table>
       </div>
     </div>
@@ -1538,6 +1590,6 @@
   <div id="toast" class="toast"></div>
 
   <script src="./config.js"></script>
-  <script src="./app.js?v=5.9.0"></script>
+  <script src="./app.js?v=6.2.0"></script>
 </body>
 </html>
