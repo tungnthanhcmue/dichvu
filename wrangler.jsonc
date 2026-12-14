@@ -1,7 +1,14 @@
 {
   "name": "dichvu",
+  "main": "worker.js",
   "compatibility_date": "2026-12-01",
+  "keep_vars": true,
   "assets": {
-    "directory": "./"
+    "directory": "./",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/config.js",
+      "/api-config.json"
+    ]
   }
 }

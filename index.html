@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Quản Lý Phí Dịch Vụ &amp; Sạc Xe Điện - KTX HCMUE</title>
-  <link rel="stylesheet" href="./style.css?v=5.8.0">
+  <link rel="stylesheet" href="./style.css?v=5.9.0">
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
 <body>
@@ -940,8 +940,10 @@
             <span class="card-title">0. 🔌 Kết Nối Máy Chủ API Backend (Chỉ Hiển Thị Sau Khi Admin Đăng Nhập)</span>
             <span id="uiAdminApiBadge" class="badge badge-nam">Đang kiểm tra...</span>
           </div>
-          <div style="font-size:12.5px;color:#334155;margin-bottom:10px;line-height:1.5;">
-            Đường dẫn Web App (<code>.../exec</code>) được bảo vệ bên trong trang Quản trị (ẩn hoàn toàn khỏi màn hình đăng nhập công khai). Bạn có thể dán trực tiếp tại đây để kết nối ngay, hoặc bấm <strong>Xuất tệp app.js đã nhúng Link API</strong> để đẩy lên GitHub cho toàn bộ thiết bị cùng sử dụng.
+          <div style="font-size:12.5px;color:#334155;margin-bottom:10px;line-height:1.55;background:#eff6ff;border:1px dashed #93c5fd;border-radius:8px;padding:10px 12px;">
+            <strong>📌 Cách lưu Link API 1 lần duy nhất cho mọi trình duyệt &amp; máy tính khác tự kết nối:</strong><br>
+            • <strong>Cách 1 (Vĩnh viễn trên Cloudflare — Không bao giờ mất khi cập nhật code):</strong> Vào Cloudflare &rarr; <code>Workers &amp; Pages</code> &rarr; <code>dichvu</code> &rarr; <code>Settings</code> &rarr; <code>Variables and Secrets</code> &rarr; bấm <code>Add</code> &rarr; Tên biến: <code>GAS_API_URL</code>, Giá trị: link <code>.../exec</code> &rarr; bấm <code>Deploy</code>.<br>
+            • <strong>Cách 2 (Lưu trong tệp Web trên GitHub):</strong> Dán link <code>.../exec</code> vào ô bên dưới, bấm <strong>📥 Tải config.js (Lưu cố định cho mọi trình duyệt)</strong> rồi tải đè tệp <code>config.js</code> đó lên GitHub 1 lần.
           </div>
           <div class="form-grid">
             <div class="form-group" style="grid-column: span 2;">
@@ -949,7 +951,7 @@
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <input type="url" id="inpAdminGasExecUrl" class="form-control" style="flex:1;min-width:260px;" placeholder="https://script.google.com/macros/s/AKfycb.../exec">
                 <button type="button" class="btn btn-primary btn-sm" id="btnAdminSaveGasUrl" onclick="adminSaveAndTestGasUrl()">⚡ Lưu &amp; Kết nối ngay</button>
-                <button type="button" class="btn btn-success btn-sm" onclick="adminDownloadConfigJs()">📥 Tải config.js (Lưu vĩnh viễn trên GitHub)</button>
+                <button type="button" class="btn btn-success btn-sm" onclick="adminDownloadConfigJs()">📥 Tải config.js (Lưu cố định cho mọi trình duyệt)</button>
                 <button type="button" class="btn btn-outline btn-sm" onclick="adminDownloadEmbeddedAppJs()">📥 Tải app.js đã nhúng Link</button>
               </div>
               <div id="uiAdminApiLatencyMsg" style="font-size:12px;color:var(--muted);margin-top:6px;"></div>
@@ -1535,7 +1537,7 @@
 
   <div id="toast" class="toast"></div>
 
-  <script src="./config.js?v=5.8.0"></script>
-  <script src="./app.js?v=5.8.0"></script>
+  <script src="./config.js"></script>
+  <script src="./app.js?v=5.9.0"></script>
 </body>
 </html>

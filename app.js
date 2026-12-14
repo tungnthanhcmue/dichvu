@@ -3,7 +3,7 @@
  * Cách 1: Dán link Web App (.../exec) vào DEFAULT_GAS_API_URL ở dòng 6 bên dưới (hoặc trong config.js).
  * Cách 2: Đăng nhập Admin -> vào Tab 5 Cài đặt -> Mục 0 để dán link & xuất tệp app.js.
  * ========================================================================== */
-const DEFAULT_GAS_API_URL = 'https://script.google.com/macros/s/AKfycbyU34Za9aGk4SbHcyF-aeCcQmvBgM-c5tVQoHy2c1ealAyKX4tB8lglfXYg9Fyrls56/exec';
+const DEFAULT_GAS_API_URL = 'https://script.google.com/macros/s/DÁN_LINK_WEB_APP_EXEC_CỦA_BẠN_VÀO_ĐÂY/exec';
 
 const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     const IDLE_TIMEOUT_MS = 30 * 60 * 1000; // Tự động khóa phiên sau 30 phút không thao tác
@@ -273,13 +273,16 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
         });
       }
 
+      if (!getEffectiveGasApiUrl()) {
+        await ensureGlobalGasConfigLoaded();
+      }
       const activeGasUrl = getEffectiveGasApiUrl();
 
       if (!activeGasUrl) {
         if (action === 'loginPassword') {
           const em = String((payload && payload.email) || '').trim().toLowerCase();
           if (em.indexOf('admin') === -1) {
-            return { ok: false, message: 'Chưa gắn link API. Hãy đăng nhập bằng email Admin để gắn link trong Tab 5 -> Mục 0 (hoặc dán link vào dòng 6 tệp app.js).' };
+            return { ok: false, message: 'Web chưa được gắn cố định Link API khi triển khai. Admin hãy gắn biến GAS_API_URL trên Cloudflare (hoặc dán link vào config.js trên GitHub) 1 lần để mọi trình duyệt tự kết nối.' };
           }
           const adminUser = { email: em, hoTen: 'Admin (Cấu hình kết nối API)', vaiTro: 'admin', canConfirmPayment: true };
           return {
@@ -5044,20 +5047,58 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       return isDirectGasUrlBroad(s);
     }
 
-    function getEffectiveGasApiUrl() {
+    let _RUNTIME_SERVER_GAS_URL = '';
+    let _RUNTIME_CONFIG_PROBED = false;
+    let _ADMIN_SESSION_OVERRIDE_URL = '';
+
+    function getGlobalDeployedGasApiUrl() {
+      if (window.KTX_CONFIG && isDirectGasExecUrl(window.KTX_CONFIG.GAS_API_URL)) {
+        return String(window.KTX_CONFIG.GAS_API_URL).trim().split('?')[0];
+      }
+      if (isDirectGasExecUrl(_RUNTIME_SERVER_GAS_URL)) {
+        return _RUNTIME_SERVER_GAS_URL.split('?')[0];
+      }
+      if (typeof DEFAULT_GAS_API_URL !== 'undefined' && isDirectGasExecUrl(DEFAULT_GAS_API_URL)) {
+        return String(DEFAULT_GAS_API_URL).trim().split('?')[0];
+      }
+      return '';
+    }
+
+    function getBrowserLocalGasApiUrl() {
       try {
         const s1 = (localStorage.getItem(ADMIN_GAS_URL_KEY) || '').trim();
         if (isDirectGasExecUrl(s1)) return s1.split('?')[0];
         const s2 = (localStorage.getItem('KTX_HCMUE_FEE_GAS_API_URL_V5') || '').trim();
         if (isDirectGasExecUrl(s2)) return s2.split('?')[0];
       } catch (e) {}
-      if (window.KTX_CONFIG && isDirectGasExecUrl(window.KTX_CONFIG.GAS_API_URL)) {
-        return String(window.KTX_CONFIG.GAS_API_URL).trim().split('?')[0];
-      }
-      if (typeof DEFAULT_GAS_API_URL !== 'undefined' && isDirectGasExecUrl(DEFAULT_GAS_API_URL)) {
-        return String(DEFAULT_GAS_API_URL).trim().split('?')[0];
-      }
       return '';
+    }
+
+    function getEffectiveGasApiUrl() {
+      if (isDirectGasExecUrl(_ADMIN_SESSION_OVERRIDE_URL)) {
+        return _ADMIN_SESSION_OVERRIDE_URL.split('?')[0];
+      }
+      const globalUrl = getGlobalDeployedGasApiUrl();
+      if (globalUrl) return globalUrl;
+      return getBrowserLocalGasApiUrl();
+    }
+
+    async function ensureGlobalGasConfigLoaded() {
+      if (_RUNTIME_CONFIG_PROBED || getGlobalDeployedGasApiUrl() || isGasEnv()) return;
+      _RUNTIME_CONFIG_PROBED = true;
+      if (!isSameOriginGatewayEnv()) return;
+      try {
+        const resp = await fetch('/api-config.json?t=' + Date.now(), { cache: 'no-store' });
+        if (resp && resp.ok) {
+          const data = await resp.json();
+          if (data && isDirectGasExecUrl(data.gasApiUrl)) {
+            _RUNTIME_SERVER_GAS_URL = String(data.gasApiUrl).trim().split('?')[0];
+            if (!window.KTX_CONFIG) window.KTX_CONFIG = {};
+            window.KTX_CONFIG.GAS_API_URL = _RUNTIME_SERVER_GAS_URL;
+            window.KTX_CONFIG.SOURCE = data.source || 'CLOUDFLARE_ENV';
+          }
+        }
+      } catch (e) {}
     }
 
     function updateAdminApiCardUi() {
@@ -5066,6 +5107,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       const isAdmin = STATE.user && STATE.user.vaiTro === 'admin';
       card.classList.toggle('hidden', !isAdmin);
       if (!isAdmin) return;
+      const globalUrl = getGlobalDeployedGasApiUrl();
       const curUrl = getEffectiveGasApiUrl();
       const inp = document.getElementById('inpAdminGasExecUrl');
       if (inp && !inp.value) inp.value = curUrl;
@@ -5074,9 +5116,13 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
         if (isGasEnv()) {
           badge.className = 'badge badge-paid';
           badge.textContent = '🟢 Chạy trực tiếp trên Google Apps Script';
-        } else if (curUrl) {
+        } else if (globalUrl) {
           badge.className = 'badge badge-paid';
-          badge.textContent = '🟢 Đã kết nối Backend API (V5.4 Turbo)';
+          const src = (window.KTX_CONFIG && window.KTX_CONFIG.SOURCE === 'CLOUDFLARE_ENV') ? 'Biến GAS_API_URL Cloudflare' : 'Tệp cấu hình Web';
+          badge.textContent = '🟢 Đã lưu cố định toàn Web (' + src + ' • Mọi trình duyệt tự kết nối)';
+        } else if (curUrl) {
+          badge.className = 'badge badge-unpaid';
+          badge.textContent = '🟡 Mới lưu tạm trên trình duyệt này (Hãy gắn GAS_API_URL trên Cloudflare hoặc tải config.js lên GitHub!)';
         } else {
           badge.className = 'badge badge-unpaid';
           badge.textContent = '🟠 Chưa gắn link /exec';
@@ -5091,6 +5137,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     }
 
     function persistGasUrlLocally(cleanUrl) {
+      _ADMIN_SESSION_OVERRIDE_URL = cleanUrl;
       try {
         localStorage.setItem(ADMIN_GAS_URL_KEY, cleanUrl);
         localStorage.setItem('KTX_HCMUE_FEE_GAS_API_URL_V5', cleanUrl);
@@ -5103,7 +5150,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       if (!isDirectGasUrlBroad(targetUrl)) {
         return showToast('Hãy dán link Web App (/exec) hợp lệ vào ô bên trên trước khi tải config.js.');
       }
-      const cfgText = `/* Cấu hình cố định URL Google Apps Script cho toàn bộ thiết bị truy cập dichvu.ktxhcmue.com */\nwindow.KTX_CONFIG = {\n  GAS_API_URL: '${targetUrl}'\n};\n`;
+      const cfgText = `/* Cấu hình cố định URL Google Apps Script 1 lần cho toàn bộ trình duyệt & thiết bị truy cập dichvu.ktxhcmue.com */\nwindow.KTX_CONFIG = {\n  GAS_API_URL: '${targetUrl}',\n  SOURCE: 'CONFIG_JS'\n};\n`;
       const blob = new Blob([cfgText], { type: 'application/javascript;charset=utf-8' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
