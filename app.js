@@ -2781,6 +2781,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
           if ((val === undefined || val === '') && k === 'HAN_CUOI_DOT_THU') val = getConfiguredCutoffDateVn();
           if ((val === undefined || val === '') && k === 'TU_DONG_TAO_PHIEU_XE_MOI') val = 'CO';
           if ((val === undefined || val === '') && k === 'TU_DONG_GUI_MAIL_XE_MOI') val = 'CO';
+          if (k === 'LINK_THANH_TOAN' && (!val || String(val).includes('script.google.com') || /^https?:\/\/(thudichvu|dichvu|tracuu)\.ktxhcmue\.com\/?$/i.test(String(val).trim()))) val = 'https://tracuuhd.ktxhcmue.com';
           el.value = val ?? '';
         }
       });
@@ -2855,13 +2856,10 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     }
 
     function fillCurrentWebAppPaymentLink() {
-      // Khi chạy trên GitHub Pages / tên miền riêng (*.github.io / *.ktxhcmue.com), ưu tiên lấy link trang giao diện hiện tại để sinh viên mở thẳng ra cổng QR
-      const curPage = (window.location && /^https?:/i.test(window.location.protocol || ''))
-        ? (window.location.origin + window.location.pathname)
-        : '';
-      const link = (!isGasEnv() && curPage) ? curPage : (STATE.webAppUrl || curPage);
-      document.getElementById('set_LINK_THANH_TOAN').value = link;
-      showToast('Đã điền đường link trang thanh toán hiện tại: ' + link);
+      const link = 'https://tracuuhd.ktxhcmue.com';
+      const el = document.getElementById('set_LINK_THANH_TOAN');
+      if (el) el.value = link;
+      showToast('Đã đặt đường link cổng thanh toán mới: ' + link + ' (Bấm Lưu toàn bộ cấu hình để áp dụng)');
     }
 
     function onSelectBankBinChange() {
@@ -5180,9 +5178,15 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     let _RUNTIME_CONFIG_PROBED = false;
     let _ADMIN_SESSION_OVERRIDE_URL = '';
 
+    function normalizeGasPublicEndpoint(u) {
+      return String(u || '').trim().split('?')[0]
+        .replace(/^https:\/\/script\.google\.com\/a\/macros\/[^/]+\/s\//i, 'https://script.google.com/macros/s/')
+        .replace(/^https:\/\/script\.google\.com\/a\/[^/]+\/macros\/s\//i, 'https://script.google.com/macros/s/');
+    }
+
     function getGlobalDeployedGasApiUrl() {
       if (window.KTX_CONFIG && isDirectGasExecUrl(window.KTX_CONFIG.GAS_API_URL)) {
-        return String(window.KTX_CONFIG.GAS_API_URL).trim().split('?')[0];
+        return normalizeGasPublicEndpoint(window.KTX_CONFIG.GAS_API_URL);
       }
       if (isDirectGasExecUrl(_RUNTIME_SERVER_GAS_URL)) {
         return _RUNTIME_SERVER_GAS_URL.split('?')[0];

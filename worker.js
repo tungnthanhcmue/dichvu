@@ -7,7 +7,7 @@
  * ========================================================================== */
 function isSecondaryLookupHost(hostname) {
   const h = String(hostname || '').toLowerCase();
-  return h.startsWith('tracuu.') || h.startsWith('tra-cuu.') || h.startsWith('thanhtoan.') || h.startsWith('hoadon.') || h.startsWith('sv.');
+  return h.startsWith('tracuu') || h.startsWith('tra-cuu') || h.startsWith('thanhtoan') || h.startsWith('hoadon') || h.startsWith('sv.');
 }
 
 export default {

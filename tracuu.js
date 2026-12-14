@@ -103,15 +103,23 @@ function isValidGasExecUrl(u) {
   return /^https:\/\/script\.google\.com\/(?:a\/macros\/[^/]+\/|a\/[^/]+\/macros\/|macros\/)s\/[A-Za-z0-9_-]{15,}\/(?:exec|dev)(?:\?.*)?$/i.test(s);
 }
 
+function normalizePublicGasExecUrl(u) {
+  const clean = String(u || '').trim().split('?')[0];
+  // Chuẩn hóa link Google Workspace (/a/hcmue.edu.vn/macros/s/ID/exec) về link công khai (/macros/s/ID/exec) để sinh viên dùng Gmail cá nhân không bị chặn đăng nhập trường!
+  return clean
+    .replace(/^https:\/\/script\.google\.com\/a\/macros\/[^/]+\/s\//i, 'https://script.google.com/macros/s/')
+    .replace(/^https:\/\/script\.google\.com\/a\/[^/]+\/macros\/s\//i, 'https://script.google.com/macros/s/');
+}
+
 function getEffectiveGasApiUrl() {
   if (window.KTX_CONFIG && isValidGasExecUrl(window.KTX_CONFIG.GAS_API_URL)) {
-    return String(window.KTX_CONFIG.GAS_API_URL).trim().split('?')[0];
+    return normalizePublicGasExecUrl(window.KTX_CONFIG.GAS_API_URL);
   }
   if (isValidGasExecUrl(_RUNTIME_SERVER_GAS_URL)) {
-    return _RUNTIME_SERVER_GAS_URL.split('?')[0];
+    return normalizePublicGasExecUrl(_RUNTIME_SERVER_GAS_URL);
   }
   if (typeof DEFAULT_GAS_API_URL !== 'undefined' && isValidGasExecUrl(DEFAULT_GAS_API_URL)) {
-    return String(DEFAULT_GAS_API_URL).trim().split('?')[0];
+    return normalizePublicGasExecUrl(DEFAULT_GAS_API_URL);
   }
   return '';
 }
@@ -330,6 +338,10 @@ async function runInvoiceLookup(autoOpenMaGD = '') {
   try {
     const res = await publicApiCall('publicLookupInvoices', { query: q });
     if (!res.ok) {
+      if (autoOpenMaGD && q.toUpperCase() !== autoOpenMaGD.toUpperCase()) {
+        if (inp) inp.value = autoOpenMaGD;
+        return await runInvoiceLookup(autoOpenMaGD);
+      }
       resArea.innerHTML =
         '<div style="margin-top:14px;padding:13px 14px;background:#fef2f2;border:1px solid #fecaca;border-radius:11px;color:#b91c1c;font-size:13px;">' +
         esc(res.message) + '</div>';
@@ -394,8 +406,9 @@ async function runInvoiceLookup(autoOpenMaGD = '') {
     html += '</div>';
     resArea.innerHTML = html;
 
-    if (autoOpenMaGD && unpaid.some(x => x.maGD.toUpperCase() === autoOpenMaGD.toUpperCase())) {
-      openInvoiceVietQr(autoOpenMaGD);
+    if (autoOpenMaGD) {
+      const exactUnpaid = unpaid.find(x => x.maGD.toUpperCase() === autoOpenMaGD.toUpperCase());
+      openInvoiceVietQr(exactUnpaid ? exactUnpaid.maGD : autoOpenMaGD);
     } else if (unpaid.length === 1) {
       openInvoiceVietQr(unpaid[0].maGD);
     }
