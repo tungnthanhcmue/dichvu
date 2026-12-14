@@ -1044,6 +1044,12 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       if (btnPayBatch) btnPayBatch.classList.toggle('hidden', !canPay);
       const btnMailPayBatch = document.getElementById('btnBatchSendPayMail');
       if (btnMailPayBatch) btnMailPayBatch.classList.toggle('hidden', !isAdmin);
+      const btnDelBatch = document.getElementById('btnBatchDeleteTx');
+      if (btnDelBatch) btnDelBatch.classList.toggle('hidden', !isAdmin);
+      const btnDelHistBatch = document.getElementById('btnBatchDeletePayHist');
+      if (btnDelHistBatch) btnDelHistBatch.classList.toggle('hidden', !isAdmin);
+      const chkAllHist = document.getElementById('chkAllPayHist');
+      if (chkAllHist) chkAllHist.disabled = !isAdmin;
     }
 
     function rebuildDatalists() {
@@ -1643,35 +1649,53 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
 
     let SELECTED_PENDING_TX_IDS = new Set();
 
+    let SELECTED_PAY_HIST_MAGDS = new Set();
+
     function updatePendingPaymentBarStats() {
-      const allPending = (STATE.transactions || []).filter(t => t.trangThai === 'CHO_THANH_TOAN');
+      const isAdmin = STATE.user && STATE.user.vaiTro === 'admin';
+      const allTx = STATE.transactions || [];
+      const allTxMap = {};
       const validPendingMap = {};
+      let pendingCount = 0;
       let pendingSum = 0;
-      allPending.forEach(t => {
-        validPendingMap[t.maGD] = Number(t.thanhTien) || 0;
-        pendingSum += Number(t.thanhTien) || 0;
+
+      allTx.forEach(t => {
+        const amt = Number(t.thanhTien) || 0;
+        allTxMap[t.maGD] = t;
+        if (t.trangThai === 'CHO_THANH_TOAN') {
+          pendingCount++;
+          validPendingMap[t.maGD] = amt;
+          pendingSum += amt;
+        }
       });
 
-      // Dọn các mã không còn ở trạng thái CHO_THANH_TOAN
+      // Admin có thể tích chọn cả phiếu Đã thanh toán & Chờ thanh toán để xóa hàng loạt; User khác chỉ tích phiếu Chờ thanh toán
       Array.from(SELECTED_PENDING_TX_IDS).forEach(id => {
-        if (validPendingMap[id] === undefined) SELECTED_PENDING_TX_IDS.delete(id);
+        if (!allTxMap[id]) SELECTED_PENDING_TX_IDS.delete(id);
+        else if (!isAdmin && validPendingMap[id] === undefined) SELECTED_PENDING_TX_IDS.delete(id);
       });
 
       let selCount = 0;
       let selMoney = 0;
       SELECTED_PENDING_TX_IDS.forEach(id => {
-        selCount++;
-        selMoney += validPendingMap[id] || 0;
+        if (allTxMap[id]) {
+          selCount++;
+          selMoney += Number(allTxMap[id].thanhTien) || 0;
+        }
       });
 
       const elPCount = document.getElementById('txStatPendingCount');
       const elPMoney = document.getElementById('txStatPendingMoney');
       const elSCount = document.getElementById('txStatSelectedCount');
       const elSMoney = document.getElementById('txStatSelectedMoney');
-      if (elPCount) elPCount.textContent = allPending.length;
+      if (elPCount) elPCount.textContent = pendingCount;
       if (elPMoney) elPMoney.textContent = pendingSum.toLocaleString('vi-VN') + ' đ';
       if (elSCount) elSCount.textContent = selCount;
       if (elSMoney) elSMoney.textContent = selMoney.toLocaleString('vi-VN') + ' đ';
+      const btnDel = document.getElementById('btnBatchDeleteTx');
+      if (btnDel && isAdmin) {
+        btnDel.textContent = selCount > 0 ? `🗑️ Xóa ${selCount} phiếu đã chọn` : '🗑️ Xóa hàng loạt phiếu đã chọn';
+      }
     }
 
     function onToggleSinglePendingTx(maGD, checked) {
@@ -1716,9 +1740,10 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     }
 
     async function confirmSelectedTransactionsPayment() {
-      const ids = Array.from(SELECTED_PENDING_TX_IDS);
+      const pendingSet = new Set((STATE.transactions || []).filter(t => t.trangThai === 'CHO_THANH_TOAN').map(t => t.maGD));
+      const ids = Array.from(SELECTED_PENDING_TX_IDS).filter(id => pendingSet.has(id));
       if (!ids.length) {
-        return showToast('Vui lòng tích chọn ít nhất 1 phiếu đang ở trạng thái "Chờ thanh toán" trong bảng bên dưới.');
+        return showToast('Vui lòng tích chọn ít nhất 1 phiếu đang ở trạng thái "Chờ thanh toán" để xác nhận thanh toán.');
       }
       let sum = 0;
       (STATE.transactions || []).forEach(t => {
@@ -1760,6 +1785,96 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       } finally {
         if (btn) btn.disabled = false;
       }
+    }
+
+    async function executeBatchDeleteTransactionsByIds(maGDs, btnId) {
+      if (!STATE.user || STATE.user.vaiTro !== 'admin') {
+        return showToast('Chỉ tài khoản Admin mới có quyền xóa phiếu hàng loạt.');
+      }
+      if (!maGDs || !maGDs.length) {
+        return showToast('Vui lòng tích chọn ít nhất 1 phiếu cần xóa.');
+      }
+      const selectedTxs = (STATE.transactions || []).filter(t => maGDs.includes(t.maGD));
+      const paidCnt = selectedTxs.filter(t => t.trangThai !== 'CHO_THANH_TOAN').length;
+      const pendCnt = selectedTxs.length - paidCnt;
+      const totalAmt = selectedTxs.reduce((s, t) => s + (Number(t.thanhTien) || 0), 0);
+
+      const detailNote = paidCnt > 0
+        ? ` (gồm ${pendCnt} phiếu chờ thanh toán và ${paidCnt} phiếu ĐÃ THANH TOÁN — hệ thống sẽ xóa khỏi Lịch sử thanh toán và tự động tính lại hạn đóng phí của xe/sinh viên)`
+        : ` (${pendCnt} phiếu chờ thanh toán)`;
+
+      const ok = await openConfirmModal(
+        `⚠️ Admin xác nhận XÓA VĨNH VIỄN ${maGDs.length} phiếu đã tích chọn${detailNote}, tổng số tiền ${totalAmt.toLocaleString('vi-VN')} VNĐ?`
+      );
+      if (!ok) return;
+
+      const btn = btnId ? document.getElementById(btnId) : null;
+      if (btn) btn.disabled = true;
+      try {
+        const res = await apiCall('deleteBatchTransactions', { maGDs });
+        showToast(res.message);
+        if (res.ok) {
+          maGDs.forEach(id => {
+            SELECTED_PENDING_TX_IDS.delete(id);
+            SELECTED_PAY_HIST_MAGDS.delete(id);
+          });
+          if (res.transactions) STATE.transactions = res.transactions;
+          if (res.paymentHistory) STATE.paymentHistory = res.paymentHistory;
+          if (res.vehicles) STATE.vehicles = res.vehicles;
+          if (res.students) STATE.students = res.students;
+          const chk1 = document.getElementById('chkAllPendingTx');
+          if (chk1) chk1.checked = false;
+          const chk2 = document.getElementById('chkAllPayHist');
+          if (chk2) chk2.checked = false;
+          rebuildFastIndexes();
+          refreshInlineEntityLookup();
+          renderTransactions();
+          renderPaymentHistory();
+          renderZoneCapacityStats();
+          renderVehicles();
+          renderStudents();
+          renderReportStats();
+        }
+      } catch (err) {
+        showToast('Lỗi xóa phiếu hàng loạt: ' + (err.message || err));
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function deleteSelectedTransactionsBatch() {
+      const ids = Array.from(SELECTED_PENDING_TX_IDS);
+      await executeBatchDeleteTransactionsByIds(ids, 'btnBatchDeleteTx');
+    }
+
+    function onToggleSinglePayHist(maGD, checked) {
+      if (!maGD) return;
+      if (checked) SELECTED_PAY_HIST_MAGDS.add(maGD);
+      else SELECTED_PAY_HIST_MAGDS.delete(maGD);
+      updatePayHistDeleteBtnLabel();
+    }
+
+    function toggleAllPayHistCheckboxes(checked) {
+      document.querySelectorAll('.pay-hist-chk:not(:disabled)').forEach(cb => {
+        cb.checked = Boolean(checked);
+        if (checked && cb.value) SELECTED_PAY_HIST_MAGDS.add(cb.value);
+        else SELECTED_PAY_HIST_MAGDS.delete(cb.value);
+      });
+      updatePayHistDeleteBtnLabel();
+    }
+
+    function updatePayHistDeleteBtnLabel() {
+      const isAdmin = STATE.user && STATE.user.vaiTro === 'admin';
+      const btn = document.getElementById('btnBatchDeletePayHist');
+      if (btn && isAdmin) {
+        const n = SELECTED_PAY_HIST_MAGDS.size;
+        btn.textContent = n > 0 ? `🗑️ Xóa ${n} phiếu thanh toán đã chọn` : '🗑️ Xóa hàng loạt phiếu đã chọn';
+      }
+    }
+
+    async function deleteSelectedPayHistBatch() {
+      const ids = Array.from(SELECTED_PAY_HIST_MAGDS);
+      await executeBatchDeleteTransactionsByIds(ids, 'btnBatchDeletePayHist');
     }
 
     function jumpToPendingPaymentsLedger() {
@@ -1805,7 +1920,9 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
 
       tbody.innerHTML = filtered.slice(0, 250).map(t => {
         const isPending = t.trangThai === 'CHO_THANH_TOAN';
-        const isChecked = isPending && SELECTED_PENDING_TX_IDS.has(t.maGD);
+        const isAdminUser = STATE.user && STATE.user.vaiTro === 'admin';
+        const canTickRow = isPending || isAdminUser;
+        const isChecked = canTickRow && SELECTED_PENDING_TX_IDS.has(t.maGD);
 
         const dateColHtml = t.denNgay
           ? (isPending
@@ -1826,7 +1943,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
           <td>
             <input type="checkbox" class="tx-pay-chk" value="${esc(t.maGD)}"
               ${isChecked ? 'checked' : ''}
-              ${!isPending ? 'disabled' : ''}
+              ${!canTickRow ? 'disabled' : ''}
               onchange="onToggleSinglePendingTx('${esc(t.maGD)}', this.checked)">
           </td>
           <td><strong>${esc(t.maGD)}</strong></td>
@@ -2963,8 +3080,9 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     }
 
     async function sendSelectedPaymentEmails() {
-      const ids = Array.from(SELECTED_PENDING_TX_IDS);
-      if (!ids.length) return showToast('Vui lòng tích chọn ít nhất 1 phiếu chờ thanh toán để gửi email đề nghị thanh toán.');
+      const pendingSet = new Set((STATE.transactions || []).filter(t => t.trangThai === 'CHO_THANH_TOAN').map(t => t.maGD));
+      const ids = Array.from(SELECTED_PENDING_TX_IDS).filter(id => pendingSet.has(id));
+      if (!ids.length) return showToast('Vui lòng tích chọn ít nhất 1 phiếu đang "Chờ thanh toán" để gửi email đề nghị thanh toán.');
       const ok = await openConfirmModal(
         `Admin xác nhận gửi email đề nghị thanh toán (kèm đường link thanh toán VietQR đã cài đặt) cho ${ids.length} phiếu đang chọn?`
       );
@@ -3073,19 +3191,33 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
 
       const tbody = document.getElementById('payHistTableBody');
       if (!tbody) return;
+      const validHistMaGDSet = new Set(list.map(x => x.maGD).filter(Boolean));
+      Array.from(SELECTED_PAY_HIST_MAGDS).forEach(id => {
+        if (!validHistMaGDSet.has(id)) SELECTED_PAY_HIST_MAGDS.delete(id);
+      });
+      updatePayHistDeleteBtnLabel();
+
       if (!filtered.length) {
-        tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;padding:20px;color:var(--muted);">Chưa có lịch sử thanh toán khớp bộ lọc.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="12" style="text-align:center;padding:20px;color:var(--muted);">Chưa có lịch sử thanh toán khớp bộ lọc.</td></tr>';
         return;
       }
 
+      const isAdminHist = STATE.user && STATE.user.vaiTro === 'admin';
       tbody.innerHTML = filtered.slice(0, 300).map(x => {
         const isBoa = String(x.kenhGachNo || '').startsWith('BANKOPENAPI');
         const channelBadge = isBoa
           ? '<span class="badge badge-ev">⚡ BankOpenAPI Auto</span>'
           : '<span class="badge badge-nam">👤 User bấm TT</span>';
+        const isChk = isAdminHist && x.maGD && SELECTED_PAY_HIST_MAGDS.has(x.maGD);
 
         return `
           <tr>
+            <td>
+              <input type="checkbox" class="pay-hist-chk" value="${esc(x.maGD || '')}"
+                ${isChk ? 'checked' : ''}
+                ${(!isAdminHist || !x.maGD) ? 'disabled' : ''}
+                onchange="onToggleSinglePayHist('${esc(x.maGD || '')}', this.checked)">
+            </td>
             <td><strong>${esc(x.maLichSu)}</strong></td>
             <td style="font-size:12px;">${esc(x.thoiGianThanhToan)}</td>
             <td><strong style="color:var(--primary);">${esc(x.maGD)}</strong></td>

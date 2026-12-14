@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Quản Trị Hệ Thống Phí Dịch Vụ &amp; Bãi Xe - KTX HCMUE</title>
-  <link rel="stylesheet" href="./style.css?v=6.3.0">
+  <link rel="stylesheet" href="./style.css?v=6.4.0">
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
 <body>
@@ -298,14 +298,15 @@
           <div class="batch-summary-bar" style="margin-bottom:12px;background:#f0fdf4;border-color:#bbf7d0;">
             <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;">
               <span>Đang chờ thanh toán: <strong id="txStatPendingCount" style="color:#b45309;">0</strong> phiếu (<strong id="txStatPendingMoney" style="color:#b45309;">0 đ</strong>)</span>
-              <span>Đã tích chọn thanh toán: <strong id="txStatSelectedCount" style="color:var(--primary);">0</strong> phiếu</span>
-              <span>Tổng tiền thanh toán đã chọn: <strong id="txStatSelectedMoney" style="font-size:15px;color:var(--success);">0 đ</strong></span>
+              <span>Đã tích chọn: <strong id="txStatSelectedCount" style="color:var(--primary);">0</strong> phiếu</span>
+              <span>Tổng tiền đang chọn: <strong id="txStatSelectedMoney" style="font-size:15px;color:var(--success);">0 đ</strong></span>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button type="button" class="btn btn-outline btn-sm" onclick="selectAllPendingTransactions()">Chọn tất cả phiếu chờ thanh toán</button>
               <button type="button" class="btn btn-warning btn-sm" id="btnBatchSendPayMail" onclick="sendSelectedPaymentEmails()">📧 Gửi mail đề nghị thanh toán (Admin)</button>
               <button type="button" class="btn btn-ev btn-sm" id="btnSyncBoaTop" onclick="runManualBankOpenApiSync()">🔄 Đối soát gạch nợ BankOpenAPI</button>
               <button type="button" class="btn btn-success btn-sm" id="btnBatchConfirmPay" onclick="confirmSelectedTransactionsPayment()">💳 Thanh toán hàng loạt &amp; Cập nhật ngày mới</button>
+              <button type="button" class="btn btn-danger btn-sm" id="btnBatchDeleteTx" onclick="deleteSelectedTransactionsBatch()">🗑️ Xóa hàng loạt phiếu đã chọn</button>
             </div>
           </div>
 
@@ -342,7 +343,7 @@
             <table>
               <thead>
                 <tr>
-                  <th style="width:34px;"><input type="checkbox" id="chkAllPendingTx" onchange="toggleAllPendingTxCheckboxes(this.checked)" title="Tích chọn tất cả phiếu đang chờ thanh toán"></th>
+                  <th style="width:34px;"><input type="checkbox" id="chkAllPendingTx" onchange="toggleAllPendingTxCheckboxes(this.checked)" title="Tích chọn tất cả phiếu đang hiển thị"></th>
                   <th>Mã PT</th>
                   <th>Ngày lập</th>
                   <th>Dịch vụ</th>
@@ -616,6 +617,7 @@
               </div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-danger btn-sm" id="btnBatchDeletePayHist" onclick="deleteSelectedPayHistBatch()">🗑️ Xóa hàng loạt phiếu đã chọn</button>
               <button type="button" class="btn btn-ev btn-sm" onclick="runManualBankOpenApiSync()">🔄 Đối soát gạch nợ tự động BankOpenAPI</button>
               <button type="button" class="btn btn-outline btn-sm" onclick="exportPaymentHistoryExcel()">📥 Xuất Excel Lịch sử thanh toán (.xls)</button>
             </div>
@@ -639,6 +641,7 @@
             <table>
               <thead>
                 <tr>
+                  <th style="width:34px;"><input type="checkbox" id="chkAllPayHist" onchange="toggleAllPayHistCheckboxes(this.checked)" title="Tích chọn tất cả phiếu đang hiển thị"></th>
                   <th>Mã lịch sử</th>
                   <th>Thời gian thanh toán</th>
                   <th>Mã phiếu thu</th>
@@ -1590,6 +1593,6 @@
   <div id="toast" class="toast"></div>
 
   <script src="./config.js"></script>
-  <script src="./app.js?v=6.3.0"></script>
+  <script src="./app.js?v=6.4.0"></script>
 </body>
 </html>
