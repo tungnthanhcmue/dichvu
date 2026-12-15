@@ -131,3 +131,24 @@
     .copy-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px dashed #e2e8f0; font-size: 12.5px; }
     .copy-row:last-child { border-bottom: none; }
     .hidden { display: none !important; }
+
+
+/* Sticky action column on DataXe so Hủy xe button is always visible without horizontal scroll */
+.sticky-action-th {
+  position: sticky;
+  right: 0;
+  z-index: 3;
+  background: #f1f5f9 !important;
+  box-shadow: -3px 0 8px rgba(15, 23, 42, 0.07);
+}
+.sticky-action-td {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  background: #ffffff;
+  box-shadow: -3px 0 8px rgba(15, 23, 42, 0.06);
+  min-width: 195px;
+}
+tr:hover .sticky-action-td {
+  background: #f8fafc;
+}

@@ -857,7 +857,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       updateAdminApiCardUi();
 
       // Lazy Render: Chỉ vẽ ngay tab đang mở trên màn hình (< 8ms), các tab ẩn chỉ vẽ khi bấm sang!
-      ['tabCollect', 'tabBatchCollect', 'tabPaymentHistory', 'tabVehicles', 'tabStudents', 'tabRooms', 'tabReport', 'tabSettings', 'tabUsers'].forEach(t => {
+      ['tabCollect', 'tabBatchCollect', 'tabPaymentHistory', 'tabVehicles', 'tabCancelRefund', 'tabStudents', 'tabRooms', 'tabReport', 'tabSettings', 'tabUsers'].forEach(t => {
         _DIRTY_TABS.add(t);
       });
       renderTabIfDirty(_ACTIVE_TAB_ID || 'tabCollect');
@@ -889,6 +889,9 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
         renderVehicles();
         renderApiXeSyncBanner();
         updateQuickAutoMailButtonUi();
+      } else if (tabId === 'tabCancelRefund') {
+        initTabCancelDefaults();
+        renderTabCancelRefund();
       } else if (tabId === 'tabStudents') {
         renderStudents();
         renderDataSvSyncBanner();
@@ -1018,7 +1021,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     }
 
     function applyRoleUI() {
-      const role = STATE.user.vaiTro;
+      const role = String((STATE.user && STATE.user.vaiTro) || '').trim().toLowerCase();
       const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
       setTxt('uiUserName', STATE.user.hoTen);
       setTxt('uiUserEmail', STATE.user.email);
@@ -1037,6 +1040,8 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       $cls('navUsers').toggle('hidden', !isAdmin);
 
       $cls('btnAddVehicle').toggle('hidden', isLimitedStaff);
+      $cls('btnTopCancelVeh').toggle('hidden', isLimitedStaff);
+      $cls('navCancelRefund').toggle('hidden', isLimitedStaff);
       $cls('btnSendReminders').toggle('hidden', isLimitedStaff);
       $cls('btnAddStudent').toggle('hidden', isLimitedStaff);
       $cls('btnInstallSyncTrigger').toggle('hidden', isLimitedStaff);
@@ -1067,7 +1072,11 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
           `<option value="${esc(r.phong)}">Chữ bắt đầu thẻ xe: ${esc(r.kyHieuThe)} ${r.ghiChu ? '• ' + esc(r.ghiChu) : ''}</option>`
         ).join('');
       }
-      const activeVehList = (STATE.vehicles || []).filter(v => v.trangThaiXe !== 'DA_HUY').slice(0, 250);
+      const activeVehList = (STATE.vehicles || []).filter(v => v.trangThaiXe !== 'DA_HUY').slice(0, 400);
+      const dlCancel = document.getElementById('dlCancelActiveVehicles');
+      if (dlCancel) {
+        dlCancel.innerHTML = activeVehList.map(v => `<option value="${esc(v.soTheXe)}">${esc(v.hoTen || '-')} • MSSV: ${esc(v.mssv || '-')} • Phòng ${esc(v.phong || '-')} • Hạn: ${esc(v.thuDenNgay || 'Chưa thu')}</option>`).join('');
+      }
       document.getElementById('dlVehiclesCard').innerHTML = activeVehList.map(v =>
         `<option value="${esc(v.soTheXe)}">${isFreeGuestType(v.phanLoaiXe) ? '[Miễn phí AV/TA] ' : (v.laXeDien ? '⚡ Xe điện • ' : '')}Biển số: ${esc(v.bienSoXe)} - ${esc(v.hoTen)} (${esc(v.phong)})</option>`
       ).join('');
@@ -2070,7 +2079,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       const q = document.getElementById('filterVehSearch').value.trim().toLowerCase();
       const type = document.getElementById('filterVehType').value;
       const paid = document.getElementById('filterVehPaid').value;
-      const role = STATE.user.vaiTro;
+      const role = String((STATE.user && STATE.user.vaiTro) || '').trim().toLowerCase();
       const isAdmin = role === 'admin';
       const canEdit = ['admin', 'ke_toan', 'chuyen_vien'].includes(role);
 
@@ -2153,7 +2162,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
 
         return `
         <tr style="${isCancelled ? 'opacity:0.74;background:#f8fafc;' : ''}">
-          <td><input type="checkbox" class="veh-chk" value="${esc(v.soTheXe)}" ${!anyOverdue ? 'disabled' : ''}></td>
+          <td><input type="checkbox" class="veh-chk" value="${esc(v.soTheXe)}"></td>
           <td>${cardTagHtml(v.soTheXe, isCancelled)}</td>
           <td>
             <div style="font-weight:700;color:var(--primary);">${esc(v.bienSoXe || "(Chưa có biển số)")}</div>
@@ -2170,14 +2179,15 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
           <td>${expiryHtml}</td>
           <td>${evColHtml}</td>
           <td>${statusColHtml}</td>
-          <td style="white-space:nowrap;">
-            ${(!isCancelled && !isFree) ? `<button type="button" class="btn btn-success btn-sm" onclick="jumpToCollectVehicle('${esc(v.soTheXe)}', 'PARKING')">Thu xe</button>` : ''}
-            ${(!isCancelled && (!isFree || v.laXeDien)) ? `<button type="button" class="btn btn-ev btn-sm" onclick="jumpToCollectVehicle('${esc(v.soTheXe)}', 'CHARGING')" title="Thu tiền sạc xe điện theo tháng">⚡ Thu sạc</button>` : ''}
-            <button type="button" class="btn btn-outline btn-sm" onclick="openEntityHistoryModal('XE', '${esc(v.bienSoXe)}', '${esc(v.soTheXe)}')">Lịch sử</button>
-            ${(!isCancelled && !isFree && !v.thuDenNgay && canEdit) ? `<button type="button" class="btn btn-ev btn-sm" onclick="remindSingleNewVehicle('${esc(v.soTheXe)}')" title="Tạo phiếu xe mới (nếu chưa có) & gửi mail đề nghị đóng tiền">📧 Nhắc xe mới</button>` : ((anyOverdue && canEdit && hasEmailInSv) ? `<button type="button" class="btn btn-warning btn-sm" onclick="remindSingleVehicle('${esc(v.soTheXe)}')">Nhắc mail</button>` : '')}
-            ${(!isCancelled && canEdit) ? `<button type="button" class="btn btn-outline btn-sm" onclick="editVehicle('${esc(v.soTheXe)}')">Sửa</button>` : ''}
-            ${(!isCancelled && isAdmin) ? `<button type="button" class="btn btn-danger btn-sm" onclick="openCancelVehicleModal('${esc(v.soTheXe)}', '${esc(v.bienSoXe)}', '${esc(v.hoTen)}')">Hủy xe</button>` : ''}
-            ${(isCancelled && isAdmin) ? `<button type="button" class="btn btn-outline btn-sm" onclick="restoreCancelledVehicle('${esc(v.soTheXe)}', '${esc(v.bienSoXe)}')">Khôi phục</button>` : ''}
+          <td class="sticky-action-td">
+            <div style="display:flex;flex-wrap:wrap;gap:4px;">
+              ${(!isCancelled && canEdit) ? `<button type="button" class="btn btn-danger btn-sm" onclick="openCancelVehicleModal('${esc(v.soTheXe)}', '${esc(v.bienSoXe)}', '${esc(v.hoTen)}')" title="Xóa khỏi DataXe & chuyển sang DanhSachHuyXe để hoàn tiền">🗑️ Hủy xe</button>` : ''}
+              ${(!isCancelled && canEdit) ? `<button type="button" class="btn btn-outline btn-sm" onclick="editVehicle('${esc(v.soTheXe)}')">Sửa</button>` : ''}
+              ${(!isCancelled && !isFree) ? `<button type="button" class="btn btn-success btn-sm" onclick="jumpToCollectVehicle('${esc(v.soTheXe)}', 'PARKING')">Thu xe</button>` : ''}
+              ${(!isCancelled && v.laXeDien) ? `<button type="button" class="btn btn-ev btn-sm" onclick="jumpToCollectVehicle('${esc(v.soTheXe)}', 'CHARGING')">⚡ Thu sạc</button>` : ''}
+              <button type="button" class="btn btn-outline btn-sm" onclick="openEntityHistoryModal('XE', '${esc(v.bienSoXe)}', '${esc(v.soTheXe)}')">Lịch sử</button>
+              ${(!isCancelled && !isFree && !v.thuDenNgay && canEdit) ? `<button type="button" class="btn btn-ev btn-sm" onclick="remindSingleNewVehicle('${esc(v.soTheXe)}')">📧 Nhắc</button>` : ((anyOverdue && canEdit && hasEmailInSv) ? `<button type="button" class="btn btn-warning btn-sm" onclick="remindSingleVehicle('${esc(v.soTheXe)}')">Nhắc mail</button>` : '')}
+            </div>
           </td>
         </tr>
       `}).join('') + moreVehHtml;
@@ -2307,6 +2317,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     function openVehicleModal() {
       document.getElementById('vehModalTitle').textContent = 'Cấp Số Thẻ Xe & Thêm Vào DataXe';
       document.getElementById('vehOrigSoTheXe').value = '';
+      $cls('btnCancelFromEditModal').add('hidden');
       document.getElementById('vehPhanLoai').value = getRoomCardCategory('');
       ['vehBienSo', 'vehTenXe', 'vehMssv', 'vehHoTen', 'vehPhong', 'vehThuDenNgay', 'vehGhiChu', 'vehSacDenNgay'].forEach(id => {
         document.getElementById(id).value = '';
@@ -2389,6 +2400,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
 
       document.getElementById('vehModalTitle').textContent = `Sửa hồ sơ xe — Số thẻ ${v.soTheXe} (${v.bienSoXe})`;
       document.getElementById('vehOrigSoTheXe').value = v.soTheXe;
+      $cls('btnCancelFromEditModal').remove('hidden');
       document.getElementById('vehPhanLoai').value = vCat;
       onVehTypeModalChange();
       document.getElementById('vehSoTheXe').value = v.soTheXe;
@@ -2447,9 +2459,83 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     }
 
     /* ----- ĐỒNG BỘ SHEET Xedien (CO/KHONG) & HỦY XE CHUYỂN QUA SHEET DanhSachHuyXe ĐỂ HOÀN TIỀN ----- */
+    let _BATCH_CANCEL_CARDS = [];
+
     function updateCancelledCountBadge() {
-      const el = document.getElementById('uiCancelledVehCount');
-      if (el) el.textContent = (STATE.cancelledVehicles || []).length;
+      const cnt = (STATE.cancelledVehicles || []).length;
+      const el1 = document.getElementById('uiCancelledVehCount');
+      if (el1) el1.textContent = cnt;
+      const el2 = document.getElementById('uiNavCancelledCount');
+      if (el2) el2.textContent = cnt;
+    }
+
+    function findActiveVehicleByQuery(rawQ) {
+      const q = String(rawQ || '').trim();
+      if (!q) return null;
+      const qCard = normCard(q);
+      const qLow = q.toLowerCase();
+      const qPlate = normPlate(q);
+      return (STATE.vehicles || []).find(v =>
+        v.trangThaiXe !== 'DA_HUY' && (
+          (qCard && normCard(v.soTheXe) === qCard) ||
+          (v.mssv && v.mssv.toLowerCase() === qLow) ||
+          (qPlate && normPlate(v.bienSoXe) === qPlate)
+        )
+      ) || null;
+    }
+
+    function jumpToCancelFromEditModal() {
+      const card = document.getElementById('vehOrigSoTheXe').value;
+      const v = findActiveVehicleByQuery(card);
+      closeModal('vehicleModal');
+      if (v) openCancelVehicleModal(v.soTheXe, v.bienSoXe, v.hoTen);
+    }
+
+    function openQuickOrBatchCancelModal() {
+      const checkedCards = Array.from(document.querySelectorAll('.veh-chk:checked')).map(cb => cb.value).filter(Boolean);
+      if (checkedCards.length === 1) {
+        const v = findActiveVehicleByQuery(checkedCards[0]);
+        if (v) return openCancelVehicleModal(v.soTheXe, v.bienSoXe, v.hoTen);
+      }
+      if (checkedCards.length > 1) {
+        _BATCH_CANCEL_CARDS = checkedCards;
+        document.getElementById('cancelSoTheXe').value = '__BATCH__';
+        document.getElementById('cancelBienSoXe').value = '';
+        document.getElementById('cancelNgayHuy').value = todayIso();
+        document.getElementById('cancelLyDo').value = '';
+        $cls('grpCancelModalPicker').add('hidden');
+        document.getElementById('cancelVehInfoText').textContent =
+          `Đang chọn hủy hàng loạt ${checkedCards.length} xe (${checkedCards.slice(0, 6).join(', ')}${checkedCards.length > 6 ? '...' : ''}). Tất cả sẽ được XÓA khỏi DataXe và lưu qua sheet DanhSachHuyXe kèm Ngày hủy & tiền hoàn tự động.`;
+        recalcCancelRefundPreview();
+        $cls('cancelVehicleModal').add('show');
+        return;
+      }
+      // Chưa tích chọn -> mở hộp thoại cho phép gõ tìm Số thẻ / MSSV ngay
+      _BATCH_CANCEL_CARDS = [];
+      document.getElementById('cancelSoTheXe').value = '';
+      document.getElementById('cancelBienSoXe').value = '';
+      document.getElementById('inpCancelModalPicker').value = '';
+      document.getElementById('cancelNgayHuy').value = todayIso();
+      document.getElementById('cancelTienHoan').value = 0;
+      document.getElementById('cancelLyDo').value = '';
+      $cls('grpCancelModalPicker').remove('hidden');
+      document.getElementById('cancelVehInfoText').textContent =
+        'Gõ chọn Số thẻ xe hoặc MSSV ở ô bên dưới để xóa xe khỏi DataXe và lưu sang sheet DanhSachHuyXe tính hoàn tiền.';
+      document.getElementById('cancelRefundHint').textContent = 'Chưa chọn xe cần hủy.';
+      $cls('cancelVehicleModal').add('show');
+    }
+
+    function onCancelModalPickerInput() {
+      const q = document.getElementById('inpCancelModalPicker').value;
+      const v = findActiveVehicleByQuery(q);
+      if (v) {
+        _BATCH_CANCEL_CARDS = [];
+        document.getElementById('cancelSoTheXe').value = v.soTheXe;
+        document.getElementById('cancelBienSoXe').value = v.bienSoXe || '';
+        document.getElementById('cancelVehInfoText').textContent =
+          `Đã chọn xe Số thẻ ${v.soTheXe} — ${v.hoTen || '-'} (MSSV: ${v.mssv || '-'}, Phòng: ${v.phong || '-'}).`;
+        recalcCancelRefundPreview();
+      }
     }
 
     async function runSyncXeDienNow() {
@@ -2488,10 +2574,21 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     function recalcCancelRefundPreview() {
       const card = document.getElementById('cancelSoTheXe').value;
       const iso = document.getElementById('cancelNgayHuy').value;
-      const v = (STATE.vehicles || []).find(x => normCard(x.soTheXe) === normCard(card));
       const hint = document.getElementById('cancelRefundHint');
       const inpAmt = document.getElementById('cancelTienHoan');
-      if (!v || !iso) return;
+      if (!iso) return;
+      if (card === '__BATCH__' && _BATCH_CANCEL_CARDS.length > 0) {
+        let sumAmt = 0;
+        _BATCH_CANCEL_CARDS.forEach(c => {
+          const v = findActiveVehicleByQuery(c);
+          if (v) sumAmt += calcClientRefundEstimate(isoToVn(iso), v).refundAmount;
+        });
+        if (inpAmt) inpAmt.value = sumAmt;
+        if (hint) hint.innerHTML = `Tổng tiền hoàn dự kiến của <strong>${_BATCH_CANCEL_CARDS.length} xe</strong> tính từ ngày hủy ${esc(isoToVn(iso))}: <strong style="color:var(--danger);">${sumAmt.toLocaleString('vi-VN')} VNĐ</strong>.`;
+        return;
+      }
+      const v = findActiveVehicleByQuery(card);
+      if (!v) return;
       const est = calcClientRefundEstimate(isoToVn(iso), v);
       if (inpAmt) inpAmt.value = est.refundAmount;
       if (hint) {
@@ -2503,8 +2600,10 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     }
 
     function openCancelVehicleModal(soTheXe, bienSoXe, hoTen) {
+      _BATCH_CANCEL_CARDS = [];
+      $cls('grpCancelModalPicker').add('hidden');
       document.getElementById('cancelSoTheXe').value = soTheXe;
-      document.getElementById('cancelBienSoXe').value = bienSoXe;
+      document.getElementById('cancelBienSoXe').value = bienSoXe || '';
       document.getElementById('cancelNgayHuy').value = todayIso();
       document.getElementById('cancelLyDo').value = '';
       document.getElementById('cancelVehInfoText').textContent =
@@ -2514,16 +2613,100 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
     }
 
     async function submitCancelVehicle() {
-      const soTheXe = document.getElementById('cancelSoTheXe').value;
+      let soTheXe = document.getElementById('cancelSoTheXe').value;
       const bienSoXe = document.getElementById('cancelBienSoXe').value;
       const ngayHuyIso = document.getElementById('cancelNgayHuy').value;
       const tienHoanTra = document.getElementById('cancelTienHoan').value;
       const lyDo = document.getElementById('cancelLyDo').value.trim();
 
       if (!ngayHuyIso) return showToast('Vui lòng chọn Ngày hủy xe để tính hoàn tiền.');
+      let res;
+      if (soTheXe === '__BATCH__' && _BATCH_CANCEL_CARDS.length > 0) {
+        res = await apiCall('cancelBatchVehicles', {
+          soTheXes: _BATCH_CANCEL_CARDS,
+          ngayHuy: isoToVn(ngayHuyIso),
+          lyDo
+        });
+      } else {
+        if (!soTheXe) {
+          const picked = findActiveVehicleByQuery(document.getElementById('inpCancelModalPicker').value);
+          if (picked) soTheXe = picked.soTheXe;
+        }
+        if (!soTheXe) return showToast('Vui lòng chọn xe cần hủy.');
+        res = await apiCall('cancelVehicle', {
+          soTheXe,
+          bienSoXe,
+          ngayHuy: isoToVn(ngayHuyIso),
+          tienHoanTra,
+          lyDo
+        });
+      }
+      showToast(res.message);
+      if (res.ok) {
+        _BATCH_CANCEL_CARDS = [];
+        STATE.vehicles = res.vehicles || [];
+        if (Array.isArray(res.cancelledVehicles)) STATE.cancelledVehicles = res.cancelledVehicles;
+        if (res.apiXePreview) STATE.apiXePreview = res.apiXePreview;
+        closeModal('cancelVehicleModal');
+        const chkAllV = document.getElementById('chkAllVeh');
+        if (chkAllV) chkAllV.checked = false;
+        updateCancelledCountBadge();
+        rebuildDatalists();
+        renderZoneCapacityStats();
+        renderVehicles();
+        renderCancelledVehiclesModalTable();
+        renderTabCancelRefund();
+        renderRoomsTab();
+      }
+    }
+
+    function initTabCancelDefaults() {
+      const dEl = document.getElementById('tabCancelNgayHuy');
+      if (dEl && !dEl.value) dEl.value = todayIso();
+    }
+
+    function onTabCancelLookupChange() {
+      initTabCancelDefaults();
+      const q = document.getElementById('tabCancelLookupInput').value;
+      const iso = document.getElementById('tabCancelNgayHuy').value || todayIso();
+      const box = document.getElementById('tabCancelMatchedBox');
+      const inpAmt = document.getElementById('tabCancelTienHoan');
+      const v = findActiveVehicleByQuery(q);
+      if (!v) {
+        if (box) box.innerHTML = q.trim()
+          ? `<span style="color:var(--danger);">Không tìm thấy xe đang gửi khớp với "${esc(q)}". Hãy gõ đúng Số thẻ xe (VD: S192, T033) hoặc MSSV.</span>`
+          : 'Nhập Số thẻ xe hoặc MSSV ở ô trên để xem thông tin chủ xe, hạn đã đóng và số tiền hoàn dự kiến.';
+        return;
+      }
+      const est = calcClientRefundEstimate(isoToVn(iso), v);
+      if (inpAmt) inpAmt.value = est.refundAmount;
+      if (box) {
+        box.innerHTML =
+          `✅ Đã chọn: <strong>Thẻ ${esc(v.soTheXe)}</strong> • Chủ xe: <strong>${esc(v.hoTen || '-')}</strong> (MSSV: <strong>${esc(v.mssv || '-')}</strong> • Phòng: <strong>${esc(v.phong || '-')}</strong>) • Xe: ${esc(v.tenXe || v.bienSoXe || '-')}` +
+          `<br>📅 Đã đóng tiền xe đến: <strong>${esc(v.thuDenNgay || 'Chưa đóng')}</strong> (${Number(v.mucPhiThang || 0).toLocaleString('vi-VN')} đ/tháng)` +
+          (v.laXeDien ? ` • Sạc điện (CO): đến <strong>${esc(v.sacDenNgay || 'Chưa đóng')}</strong> (${Number(v.mucPhiSacThang || 0).toLocaleString('vi-VN')} đ/tháng)` : '') +
+          ` &rarr; Tháng còn dư: <strong>${est.remMonths} tháng</strong> • Hoàn tiền dự kiến: <strong style="color:#b91c1c;">${est.refundAmount.toLocaleString('vi-VN')} VNĐ</strong>`;
+      }
+    }
+
+    async function submitTabCancelVehicle() {
+      initTabCancelDefaults();
+      const q = document.getElementById('tabCancelLookupInput').value;
+      const v = findActiveVehicleByQuery(q);
+      if (!v) return showToast('Vui lòng gõ chọn Số thẻ xe hoặc MSSV hợp lệ trong DataXe cần hủy.');
+      const ngayHuyIso = document.getElementById('tabCancelNgayHuy').value;
+      if (!ngayHuyIso) return showToast('Vui lòng chọn Ngày hủy xe.');
+      const tienHoanTra = document.getElementById('tabCancelTienHoan').value;
+      const lyDo = document.getElementById('tabCancelLyDo').value.trim();
+
+      const ok = await openConfirmModal(
+        `Xác nhận HỦY XE thẻ ${v.soTheXe} (${v.hoTen || ''} - MSSV ${v.mssv || ''}): xóa khỏi sheet DataXe và lưu qua sheet DanhSachHuyXe (Ngày hủy: ${isoToVn(ngayHuyIso)} • Hoàn tiền: ${Number(tienHoanTra || 0).toLocaleString('vi-VN')} VNĐ)?`
+      );
+      if (!ok) return;
+
       const res = await apiCall('cancelVehicle', {
-        soTheXe,
-        bienSoXe,
+        soTheXe: v.soTheXe,
+        bienSoXe: v.bienSoXe || '',
         ngayHuy: isoToVn(ngayHuyIso),
         tienHoanTra,
         lyDo
@@ -2533,14 +2716,71 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
         STATE.vehicles = res.vehicles || [];
         if (Array.isArray(res.cancelledVehicles)) STATE.cancelledVehicles = res.cancelledVehicles;
         if (res.apiXePreview) STATE.apiXePreview = res.apiXePreview;
-        closeModal('cancelVehicleModal');
+        document.getElementById('tabCancelLookupInput').value = '';
+        document.getElementById('tabCancelTienHoan').value = '';
+        document.getElementById('tabCancelLyDo').value = '';
+        onTabCancelLookupChange();
         updateCancelledCountBadge();
         rebuildDatalists();
         renderZoneCapacityStats();
         renderVehicles();
         renderCancelledVehiclesModalTable();
+        renderTabCancelRefund();
         renderRoomsTab();
       }
+    }
+
+    function renderTabCancelRefund() {
+      updateCancelledCountBadge();
+      const list = STATE.cancelledVehicles || [];
+      const sumRefund = list.reduce((s, c) => s + (Number(c.tienHoanTra) || 0), 0);
+      const totEl = document.getElementById('uiTabCancelledTotal');
+      const sumEl = document.getElementById('uiTabCancelledRefundSum');
+      if (totEl) totEl.textContent = list.length;
+      if (sumEl) sumEl.textContent = sumRefund.toLocaleString('vi-VN') + ' đ';
+
+      const q = (document.getElementById('filterCancelTabSearch')?.value || '').trim().toLowerCase();
+      const filtered = list.filter(c => {
+        if (!q) return true;
+        return [c.ngayHuy, c.soTheXe, c.mssv, c.hoTen, c.phong, c.tenXe, c.bienSoXe, c.lyDoHuy].join(' ').toLowerCase().includes(q);
+      });
+
+      const tbody = document.getElementById('tabCancelledTableBody');
+      if (!tbody) return;
+      if (!filtered.length) {
+        tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;padding:20px;color:var(--muted);">Chưa có xe hủy khớp bộ lọc trong sheet DanhSachHuyXe.</td></tr>';
+        return;
+      }
+      const canRestore = ['admin', 'ke_toan'].includes(String((STATE.user && STATE.user.vaiTro) || '').toLowerCase());
+      tbody.innerHTML = filtered.map(c => `
+        <tr>
+          <td><strong style="color:var(--danger);">${esc(c.ngayHuy || '-')}</strong></td>
+          <td>${cardTagHtml(c.soTheXe, true)}</td>
+          <td>
+            <div style="font-weight:600;">${esc(c.hoTen || '-')}</div>
+            <div style="font-size:11px;color:var(--muted);">${esc(c.mssv || '-')}</div>
+          </td>
+          <td><strong>${esc(c.phong || '-')}</strong></td>
+          <td>
+            <div style="font-weight:600;">${esc(c.tenXe || '-')}</div>
+            <div style="font-size:11px;color:var(--muted);">${esc(c.bienSoXe || '')}</div>
+          </td>
+          <td>${c.laXeDien ? `<span class="badge badge-ev">CO (${Number(c.mucPhiSacThang || 0).toLocaleString('vi-VN')}đ)</span>` : '<span style="font-size:11.5px;color:var(--muted);">KHONG</span>'}</td>
+          <td>
+            <div><strong>${esc(c.thuDenNgay || 'Chưa đóng')}</strong></div>
+            ${c.sacDenNgay ? `<div style="font-size:11px;color:#0f766e;">Sạc: ${esc(c.sacDenNgay)}</div>` : ''}
+          </td>
+          <td><strong>${Number(c.soThangConDu || 0)}</strong> tháng</td>
+          <td><strong style="color:var(--danger);">${Number(c.tienHoanTra || 0).toLocaleString('vi-VN')} đ</strong></td>
+          <td style="font-size:11.5px;">
+            <div>${esc(c.lyDoHuy || '-')}</div>
+            <div style="color:var(--muted);">${esc(c.nguoiHuy || '')}</div>
+          </td>
+          <td>
+            ${canRestore ? `<button type="button" class="btn btn-outline btn-sm" onclick="restoreCancelledVehicle('${esc(c.soTheXe)}', '${esc(c.mssv || '')}', '${esc(c.ngayHuy || '')}')">↩️ Khôi phục</button>` : ''}
+          </td>
+        </tr>
+      `).join('');
     }
 
     async function restoreCancelledVehicle(soTheXe, mssv = '', ngayHuy = '') {
@@ -2557,6 +2797,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
         renderZoneCapacityStats();
         renderVehicles();
         renderCancelledVehiclesModalTable();
+        renderTabCancelRefund();
         renderRoomsTab();
       }
     }
