@@ -59,7 +59,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       'HK1_TEN', 'HK1_TU_NGAY', 'HK1_DEN_NGAY', 'HK1_SO_THANG',
       'HK2_TEN', 'HK2_TU_NGAY', 'HK2_DEN_NGAY', 'HK2_SO_THANG',
       'HKHE_TEN', 'HKHE_TU_NGAY', 'HKHE_DEN_NGAY', 'HKHE_SO_THANG',
-      'LINK_THANH_TOAN', 'TIEU_DE_MAIL_THANH_TOAN', 'NOI_DUNG_MAIL_THANH_TOAN',
+      'LINK_THANH_TOAN', 'TEN_NGUOI_GUI_MAIL', 'TIEU_DE_MAIL_THANH_TOAN', 'NOI_DUNG_MAIL_THANH_TOAN',
       'QUYEN_BAM_THANH_TOAN', 'DS_USER_BAM_THANH_TOAN',
       'BANKOPENAPI_ENABLED', 'BANKOPENAPI_BASE_URL', 'BANKOPENAPI_BANK_ACCOUNT_ID',
       'NGAN_HANG_BIN', 'NGAN_HANG_TEN', 'NGAN_HANG_STK', 'NGAN_HANG_CHU_TK',
@@ -2898,6 +2898,8 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
           if ((val === undefined || val === '') && k === 'HAN_CUOI_DOT_THU') val = getConfiguredCutoffDateVn();
           if ((val === undefined || val === '') && k === 'TU_DONG_TAO_PHIEU_XE_MOI') val = 'CO';
           if ((val === undefined || val === '') && k === 'TU_DONG_GUI_MAIL_XE_MOI') val = 'CO';
+          if ((val === undefined || val === '') && k === 'TEN_NGUOI_GUI_MAIL') val = 'Tổ QLSV KTX HCMUE';
+          if ((val === undefined || val === '') && k === 'TIEU_DE_MAIL_THANH_TOAN') val = 'Ký túc xá đề nghị thanh toán khoản phí';
           if (k === 'LINK_THANH_TOAN' && (!val || String(val).includes('script.google.com') || /^https?:\/\/(thudichvu|dichvu|tracuu)\.ktxhcmue\.com\/?$/i.test(String(val).trim()))) val = 'https://tracuuhd.ktxhcmue.com';
           el.value = val ?? '';
         }

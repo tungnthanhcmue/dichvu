@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Quản Trị Hệ Thống Phí Dịch Vụ &amp; Bãi Xe - KTX HCMUE</title>
-  <link rel="stylesheet" href="./style.css?v=6.4.0">
+  <link rel="stylesheet" href="./style.css?v=6.5.0">
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
 <body>
@@ -1089,9 +1089,15 @@
               </div>
             </div>
           </div>
-          <div class="form-group">
-            <label for="set_TIEU_DE_MAIL_THANH_TOAN">Tiêu đề Email đề nghị thanh toán</label>
-            <input type="text" id="set_TIEU_DE_MAIL_THANH_TOAN" class="form-control">
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="set_TEN_NGUOI_GUI_MAIL">Tên người gửi hiển thị trên Email</label>
+              <input type="text" id="set_TEN_NGUOI_GUI_MAIL" class="form-control" placeholder="Tổ QLSV KTX HCMUE">
+            </div>
+            <div class="form-group">
+              <label for="set_TIEU_DE_MAIL_THANH_TOAN">Tiêu đề Email đề nghị thanh toán</label>
+              <input type="text" id="set_TIEU_DE_MAIL_THANH_TOAN" class="form-control" placeholder="Ký túc xá đề nghị thanh toán khoản phí">
+            </div>
           </div>
           <div class="form-group">
             <label for="set_NOI_DUNG_MAIL_THANH_TOAN">Nội dung Email đề nghị thanh toán (Biến: {{MA_PHIEU}}, {{HO_TEN}}, {{MSSV}}, {{PHONG}}, {{DICH_VU}}, {{SO_THE_XE}}, {{BIEN_SO}}, {{KY_MO_TA}}, {{HAN_MOI}}, {{SO_TIEN}}, {{LINK_THANH_TOAN}})</label>
@@ -1593,6 +1599,6 @@
   <div id="toast" class="toast"></div>
 
   <script src="./config.js"></script>
-  <script src="./app.js?v=6.4.0"></script>
+  <script src="./app.js?v=6.5.0"></script>
 </body>
 </html>
