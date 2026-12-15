@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Quản Trị Hệ Thống Phí Dịch Vụ &amp; Bãi Xe - KTX HCMUE</title>
-  <link rel="stylesheet" href="./style.css?v=6.5.0">
+  <link rel="stylesheet" href="./style.css?v=6.6.0">
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
 <body>
@@ -673,7 +673,9 @@
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button type="button" class="btn btn-primary btn-sm" onclick="runSyncApiXeNow()">🔄 Đồng bộ APIXE &amp; Tạo phiếu xe mới</button>
-              <button type="button" class="btn btn-outline btn-sm" onclick="openApiXeModal()">📋 Đối soát sheet APIXE</button>
+              <button type="button" class="btn btn-ev btn-sm" onclick="runSyncXeDienNow()">⚡ Đồng bộ sheet Xedien (CO/KHONG)</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="openCancelledVehiclesModal()">🗂️ Danh sách hủy xe &amp; Hoàn tiền (<span id="uiCancelledVehCount">0</span>)</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="openApiXeModal()">📋 Đối soát APIXE</button>
               <button type="button" class="btn btn-ev btn-sm" onclick="sendManualRemindNewVehicles()">📧 Gửi mail nhắc SV đóng tiền xe mới</button>
               <button type="button" class="btn btn-outline btn-sm" onclick="openBatchFromVehiclesTab()">Thu hàng loạt</button>
               <button type="button" class="btn btn-primary btn-sm" id="btnAddVehicle" onclick="openVehicleModal()">+ Cấp thẻ &amp; Thêm xe</button>
@@ -718,8 +720,7 @@
               <option value="QUA_HAN_SAC">⚡ Xe điện quá hạn / chưa đóng tiền sạc</option>
               <option value="CON_HAN_SAC">⚡ Xe điện còn hạn sạc</option>
               <option value="DA_XOA_APIXE">⚠️ Xe đã xóa khỏi APIXE (Ghi chú Cột R)</option>
-              <option value="DA_HUY">Xe đã hủy bởi Admin (Xem Ngày hủy)</option>
-              <option value="ALL_WITH_CANCELLED">Tất cả (Gồm cả xe đang gửi &amp; đã hủy)</option>
+              
             </select>
             <button type="button" class="btn btn-outline btn-sm" onclick="selectAllOverdueVehicles()">Chọn tất cả xe quá hạn</button>
           </div>
@@ -1480,24 +1481,69 @@
     </div>
   </div>
 
-  <!-- MODAL LỆNH HỦY XE DÀNH CHO ADMIN (BẮT BUỘC NOTE LẠI NGÀY HỦY) -->
+  <!-- MODAL LỆNH HỦY XE: XÓA KHỎI DataXe & LƯU SANG SHEET DanhSachHuyXe ĐỂ HOÀN TIỀN -->
   <div id="cancelVehicleModal" class="modal-backdrop">
-    <div class="modal" style="max-width:480px;">
-      <h3 style="color:var(--danger);margin-bottom:8px;">Lệnh Hủy Xe (Dành cho Admin)</h3>
-      <p style="font-size:13px;color:var(--muted);margin-bottom:12px;" id="cancelVehInfoText"></p>
+    <div class="modal" style="max-width:520px;">
+      <h3 style="color:var(--danger);margin-bottom:8px;">Hủy Xe &amp; Chuyển Sang Sheet Danh Sách Hủy Xe</h3>
+      <p style="font-size:13px;color:var(--muted);margin-bottom:10px;line-height:1.45;" id="cancelVehInfoText"></p>
       <input type="hidden" id="cancelSoTheXe">
       <input type="hidden" id="cancelBienSoXe">
-      <div class="form-group">
-        <label for="cancelNgayHuy">Ngày hủy xe (Lưu vào DataXe) *</label>
-        <input type="date" id="cancelNgayHuy" class="form-control">
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="cancelNgayHuy">Ngày hủy xe (Căn cứ tính hoàn tiền) *</label>
+          <input type="date" id="cancelNgayHuy" class="form-control" onchange="recalcCancelRefundPreview()">
+        </div>
+        <div class="form-group">
+          <label for="cancelTienHoan">Số tiền hoàn trả dự kiến (VNĐ)</label>
+          <input type="number" id="cancelTienHoan" class="form-control" min="0" step="1000" placeholder="0">
+        </div>
       </div>
+      <div id="cancelRefundHint" style="font-size:12px;color:#0f4c81;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:8px 10px;margin-bottom:10px;"></div>
       <div class="form-group">
-        <label for="cancelLyDo">Ghi chú / Lý do hủy xe *</label>
-        <input type="text" id="cancelLyDo" class="form-control" placeholder="VD: SV trả phòng rút xe / Hết khóa học Tiếng Anh...">
+        <label for="cancelLyDo">Ghi chú / Lý do hủy &amp; hoàn tiền</label>
+        <input type="text" id="cancelLyDo" class="form-control" placeholder="VD: SV trả phòng rút xe trước hạn, hoàn phí còn dư...">
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
         <button type="button" class="btn btn-outline" onclick="closeModal('cancelVehicleModal')">Đóng</button>
-        <button type="button" class="btn btn-danger" onclick="submitCancelVehicle()">Xác nhận Hủy xe &amp; Lưu ngày hủy</button>
+        <button type="button" class="btn btn-danger" onclick="submitCancelVehicle()">🗑️ Xóa khỏi DataXe &amp; Lưu qua DanhSachHuyXe</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL XEM SHEET RIÊNG DanhSachHuyXe & XUẤT ĐỐI SOÁT HOÀN TIỀN -->
+  <div id="cancelledVehiclesModal" class="modal-backdrop">
+    <div class="modal" style="max-width:980px;">
+      <div class="card-header" style="flex-wrap:wrap;gap:8px;">
+        <div>
+          <span class="card-title">Sheet Riêng `DanhSachHuyXe` — Danh Sách Xe Đã Hủy &amp; Tính Hoàn Tiền</span>
+          <div style="font-size:12px;color:var(--muted);margin-top:3px;">
+            Các xe dưới đây đã được <strong>xóa khỏi sheet DataXe</strong> (giải phóng số thẻ) và lưu riêng tại sheet <code>DanhSachHuyXe</code> kèm <strong>Ngày hủy</strong> để đối soát hoàn tiền.
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-ev btn-sm" onclick="exportCancelledVehiclesExcel()">📥 Xuất Excel hoàn tiền (.xls)</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('cancelledVehiclesModal')">Đóng</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Ngày hủy</th>
+              <th>Số thẻ cũ</th>
+              <th>Họ tên &amp; MSSV</th>
+              <th>Phòng</th>
+              <th>Tên xe / Biển số</th>
+              <th>Xe điện</th>
+              <th>Đã đóng đến ngày</th>
+              <th>Tháng dư</th>
+              <th>Tiền hoàn trả</th>
+              <th>Lý do / Người hủy</th>
+              <th>Thao tác</th>
+            </tr>
+          </thead>
+          <tbody id="cancelledVehiclesModalBody"></tbody>
+        </table>
       </div>
     </div>
   </div>
@@ -1599,6 +1645,6 @@
   <div id="toast" class="toast"></div>
 
   <script src="./config.js"></script>
-  <script src="./app.js?v=6.5.0"></script>
+  <script src="./app.js?v=6.6.0"></script>
 </body>
 </html>

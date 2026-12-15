@@ -85,6 +85,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       rooms: [],
       students: [],
       vehicles: [],
+      cancelledVehicles: [],
       transactions: [],
       paymentHistory: [],
       webAppUrl: '',
@@ -827,6 +828,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       STATE.rooms = res.rooms || [];
       STATE.students = res.students || [];
       STATE.vehicles = res.vehicles || [];
+      if (Array.isArray(res.cancelledVehicles)) STATE.cancelledVehicles = res.cancelledVehicles;
       STATE.transactions = res.transactions || [];
       STATE.paymentHistory = res.paymentHistory || [];
       STATE.webAppUrl = res.webAppUrl || '';
@@ -883,6 +885,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
         renderPaymentHistory();
       } else if (tabId === 'tabVehicles') {
         renderZoneCapacityStats();
+        updateCancelledCountBadge();
         renderVehicles();
         renderApiXeSyncBanner();
         updateQuickAutoMailButtonUi();
@@ -2443,14 +2446,70 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       }
     }
 
-    /* ----- LỆNH HỦY XE CỦA ADMIN (GHI NHẬN NGÀY HỦY) & ĐỒNG BỘ DS XE CŨ ----- */
+    /* ----- ĐỒNG BỘ SHEET Xedien (CO/KHONG) & HỦY XE CHUYỂN QUA SHEET DanhSachHuyXe ĐỂ HOÀN TIỀN ----- */
+    function updateCancelledCountBadge() {
+      const el = document.getElementById('uiCancelledVehCount');
+      if (el) el.textContent = (STATE.cancelledVehicles || []).length;
+    }
+
+    async function runSyncXeDienNow() {
+      showToast('⚡ Đang đối chiếu MSSV với Cột A sheet Xedien để cập nhật CO/KHONG & tiền sạc...');
+      const res = await apiCall('syncFromXeDien', {});
+      showToast(res.message);
+      if (res.ok && Array.isArray(res.vehicles)) {
+        STATE.vehicles = res.vehicles;
+        rebuildDatalists();
+        renderZoneCapacityStats();
+        renderVehicles();
+      }
+    }
+
+    function calcClientRefundEstimate(ngayHuyVn, v) {
+      if (!v) return { remMonths: 0, refundAmount: 0 };
+      const calcRem = (cVn, pVn) => {
+        const mC = String(cVn || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+        const mP = String(pVn || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+        if (!mC || !mP) return 0;
+        const cD = Number(mC[1]), cM = Number(mC[2]), cY = Number(mC[3]);
+        const pD = Number(mP[1]), pM = Number(mP[2]), pY = Number(mP[3]);
+        const cTs = new Date(cY, cM - 1, cD, 0, 0, 0, 0).getTime();
+        const pTs = new Date(pY, pM - 1, pD, 0, 0, 0, 0).getTime();
+        if (isNaN(cTs) || isNaN(pTs) || pTs <= cTs) return 0;
+        const fullAfter = (pY - cY) * 12 + (pM - cM);
+        const curCredit = cD <= 15 ? 0.5 : 0;
+        return Math.max(0, Math.round((fullAfter + curCredit) * 100) / 100);
+      };
+      const remVeh = calcRem(ngayHuyVn, v.thuDenNgay);
+      const remEv = v.laXeDien ? calcRem(ngayHuyVn, v.sacDenNgay) : 0;
+      const amt = Math.round(remVeh * (Number(v.mucPhiThang) || 0) + remEv * (Number(v.mucPhiSacThang) || 0));
+      return { remMonths: remVeh, remEvMonths: remEv, refundAmount: amt };
+    }
+
+    function recalcCancelRefundPreview() {
+      const card = document.getElementById('cancelSoTheXe').value;
+      const iso = document.getElementById('cancelNgayHuy').value;
+      const v = (STATE.vehicles || []).find(x => normCard(x.soTheXe) === normCard(card));
+      const hint = document.getElementById('cancelRefundHint');
+      const inpAmt = document.getElementById('cancelTienHoan');
+      if (!v || !iso) return;
+      const est = calcClientRefundEstimate(isoToVn(iso), v);
+      if (inpAmt) inpAmt.value = est.refundAmount;
+      if (hint) {
+        hint.innerHTML =
+          `Hạn gửi xe đã đóng: <strong>${esc(v.thuDenNgay || 'Chưa đóng')}</strong> (${Number(v.mucPhiThang || 0).toLocaleString('vi-VN')} đ/tháng)` +
+          (v.laXeDien ? ` • Sạc điện đến: <strong>${esc(v.sacDenNgay || 'Chưa đóng')}</strong>` : '') +
+          `<br>&rarr; Số tháng còn dư ước tính: <strong>${est.remMonths} tháng</strong> • Tiền hoàn dự kiến: <strong style="color:var(--danger);">${est.refundAmount.toLocaleString('vi-VN')} VNĐ</strong> (có thể chỉnh tay trước khi lưu).`;
+      }
+    }
+
     function openCancelVehicleModal(soTheXe, bienSoXe, hoTen) {
       document.getElementById('cancelSoTheXe').value = soTheXe;
       document.getElementById('cancelBienSoXe').value = bienSoXe;
       document.getElementById('cancelNgayHuy').value = todayIso();
       document.getElementById('cancelLyDo').value = '';
       document.getElementById('cancelVehInfoText').textContent =
-        `Xác nhận hủy xe Số thẻ ${soTheXe} — Biển số ${bienSoXe} (${hoTen || 'Chủ xe'}). Xe sẽ chuyển sang trạng thái Đã hủy, lưu lại Ngày hủy và được lưu rõ Ngày hủy trong DataXe.`;
+        `Xác nhận hủy xe Số thẻ ${soTheXe}${bienSoXe ? ' — Biển số ' + bienSoXe : ''} (${hoTen || 'Chủ xe'}). Dữ liệu xe này sẽ được XÓA khỏi sheet DataXe và lưu sang sheet riêng DanhSachHuyXe kèm Ngày hủy để tính hoàn tiền.`;
+      recalcCancelRefundPreview();
       $cls('cancelVehicleModal').add('show');
     }
 
@@ -2458,40 +2517,133 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       const soTheXe = document.getElementById('cancelSoTheXe').value;
       const bienSoXe = document.getElementById('cancelBienSoXe').value;
       const ngayHuyIso = document.getElementById('cancelNgayHuy').value;
+      const tienHoanTra = document.getElementById('cancelTienHoan').value;
       const lyDo = document.getElementById('cancelLyDo').value.trim();
 
-      if (!ngayHuyIso) return showToast('Vui lòng chọn Ngày hủy xe.');
+      if (!ngayHuyIso) return showToast('Vui lòng chọn Ngày hủy xe để tính hoàn tiền.');
       const res = await apiCall('cancelVehicle', {
         soTheXe,
         bienSoXe,
         ngayHuy: isoToVn(ngayHuyIso),
+        tienHoanTra,
         lyDo
       });
       showToast(res.message);
       if (res.ok) {
-        STATE.vehicles = res.vehicles;
+        STATE.vehicles = res.vehicles || [];
+        if (Array.isArray(res.cancelledVehicles)) STATE.cancelledVehicles = res.cancelledVehicles;
         if (res.apiXePreview) STATE.apiXePreview = res.apiXePreview;
         closeModal('cancelVehicleModal');
+        updateCancelledCountBadge();
         rebuildDatalists();
         renderZoneCapacityStats();
         renderVehicles();
+        renderCancelledVehiclesModalTable();
         renderRoomsTab();
       }
     }
 
-    async function restoreCancelledVehicle(soTheXe, bienSoXe) {
-      const ok = await openConfirmModal(`Khôi phục trạng thái Đang gửi cho xe thẻ ${soTheXe} (${bienSoXe})?`);
+    async function restoreCancelledVehicle(soTheXe, mssv = '', ngayHuy = '') {
+      const ok = await openConfirmModal(`Khôi phục xe thẻ cũ ${soTheXe} từ sheet DanhSachHuyXe trở lại sheet DataXe?`);
       if (!ok) return;
-      const res = await apiCall('restoreVehicle', { soTheXe, bienSoXe });
+      const res = await apiCall('restoreVehicle', { soTheXe, mssv, ngayHuy });
       showToast(res.message);
       if (res.ok) {
-        STATE.vehicles = res.vehicles;
+        STATE.vehicles = res.vehicles || [];
+        if (Array.isArray(res.cancelledVehicles)) STATE.cancelledVehicles = res.cancelledVehicles;
         if (res.apiXePreview) STATE.apiXePreview = res.apiXePreview;
+        updateCancelledCountBadge();
         rebuildDatalists();
         renderZoneCapacityStats();
         renderVehicles();
+        renderCancelledVehiclesModalTable();
         renderRoomsTab();
       }
+    }
+
+    function openCancelledVehiclesModal() {
+      renderCancelledVehiclesModalTable();
+      $cls('cancelledVehiclesModal').add('show');
+    }
+
+    function renderCancelledVehiclesModalTable() {
+      updateCancelledCountBadge();
+      const tbody = document.getElementById('cancelledVehiclesModalBody');
+      if (!tbody) return;
+      const list = STATE.cancelledVehicles || [];
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;padding:20px;color:var(--muted);">Sheet DanhSachHuyXe hiện đang trống (chưa có xe nào hủy).</td></tr>';
+        return;
+      }
+      const isAdmin = STATE.user && STATE.user.vaiTro === 'admin';
+      tbody.innerHTML = list.map(c => `
+        <tr>
+          <td><strong style="color:var(--danger);">${esc(c.ngayHuy || '-')}</strong></td>
+          <td>${cardTagHtml(c.soTheXe, true)}</td>
+          <td>
+            <div style="font-weight:600;">${esc(c.hoTen || '-')}</div>
+            <div style="font-size:11px;color:var(--muted);">${esc(c.mssv || '-')}</div>
+          </td>
+          <td><strong>${esc(c.phong || '-')}</strong></td>
+          <td>
+            <div style="font-weight:600;">${esc(c.tenXe || '-')}</div>
+            <div style="font-size:11px;color:var(--muted);">${esc(c.bienSoXe || '')}</div>
+          </td>
+          <td>${c.laXeDien ? `<span class="badge badge-ev">CO (${Number(c.mucPhiSacThang || 0).toLocaleString('vi-VN')}đ)</span>` : '<span style="font-size:11.5px;color:var(--muted);">KHONG</span>'}</td>
+          <td>
+            <div><strong>${esc(c.thuDenNgay || 'Chưa đóng')}</strong></div>
+            ${c.sacDenNgay ? `<div style="font-size:11px;color:#0f766e;">Sạc: ${esc(c.sacDenNgay)}</div>` : ''}
+          </td>
+          <td><strong>${Number(c.soThangConDu || 0)}</strong> tháng</td>
+          <td><strong style="color:var(--danger);">${Number(c.tienHoanTra || 0).toLocaleString('vi-VN')} đ</strong></td>
+          <td style="font-size:11.5px;">
+            <div>${esc(c.lyDoHuy || '-')}</div>
+            <div style="color:var(--muted);">${esc(c.nguoiHuy || '')}</div>
+          </td>
+          <td>
+            ${isAdmin ? `<button type="button" class="btn btn-outline btn-sm" onclick="restoreCancelledVehicle('${esc(c.soTheXe)}', '${esc(c.mssv || '')}', '${esc(c.ngayHuy || '')}')">↩️ Khôi phục</button>` : ''}
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function exportCancelledVehiclesExcel() {
+      const list = STATE.cancelledVehicles || [];
+      if (!list.length) return showToast('Danh sách hủy xe đang trống.');
+      const rowsHtml = list.map((c, idx) => `
+        <tr>
+          <td>${idx + 1}</td>
+          <td>${esc(c.ngayHuy)}</td>
+          <td>${esc(c.soTheXe)}</td>
+          <td>${esc(c.mssv)}</td>
+          <td>${esc(c.hoTen)}</td>
+          <td>${esc(c.phong)}</td>
+          <td>${esc(c.tenXe)}</td>
+          <td>${esc(c.bienSoXe)}</td>
+          <td>${c.laXeDien ? 'CO' : 'KHONG'}</td>
+          <td>${Number(c.mucPhiThang || 0)}</td>
+          <td>${esc(c.thuDenNgay)}</td>
+          <td>${Number(c.soThangConDu || 0)}</td>
+          <td>${Number(c.tienHoanTra || 0)}</td>
+          <td>${esc(c.lyDoHuy)}</td>
+        </tr>`).join('');
+      const xls = `<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body>
+        <h3>DANH SÁCH HỦY XE & ĐỐI SOÁT HOÀN TIỀN KTX HCMUE</h3>
+        <table border="1">
+          <thead>
+            <tr style="background:#fee2e2;font-weight:bold;">
+              <th>STT</th><th>Ngày hủy</th><th>Số thẻ cũ</th><th>MSSV</th><th>Họ và tên</th><th>Phòng</th>
+              <th>Tên xe</th><th>Biển số</th><th>Xe điện</th><th>Đơn giá/tháng</th><th>Đã đóng đến ngày</th>
+              <th>Số tháng dư</th><th>Tiền hoàn trả (VNĐ)</th><th>Lý do / Ghi chú</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table></body></html>`;
+      const blob = new Blob(['\ufeff' + xls], { type: 'application/vnd.ms-excel;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'DanhSachHuyXe_HoanTien_KTX.xls';
+      a.click();
     }
 
     function inferCatFromCardAndRoomClient(card, phong) {
@@ -3039,6 +3191,7 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
         if (res.bankOpenApiMeta) STATE.bankOpenApiMeta = res.bankOpenApiMeta;
         if (res.securityMeta) STATE.securityMeta = res.securityMeta;
         if (res.securityAuditLogs) STATE.securityAuditLogs = res.securityAuditLogs;
+        if (Array.isArray(res.vehicles)) STATE.vehicles = res.vehicles;
         if (res.canConfirmPayment !== undefined && STATE.user) STATE.user.canConfirmPayment = res.canConfirmPayment;
         populateSettingsForm();
         applyRoleUI();
