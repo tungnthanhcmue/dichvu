@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Quản Trị Hệ Thống Phí Dịch Vụ &amp; Bãi Xe - KTX HCMUE</title>
-  <link rel="stylesheet" href="./style.css?v=6.7.0">
+  <link rel="stylesheet" href="./style.css?v=6.8.0">
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
 <body>
@@ -681,6 +681,7 @@
               <button type="button" class="btn btn-outline btn-sm" onclick="openBatchFromVehiclesTab()">Thu hàng loạt</button>
               <button type="button" class="btn btn-primary btn-sm" id="btnAddVehicle" onclick="openVehicleModal()">+ Cấp thẻ &amp; Thêm xe</button>
               <button type="button" class="btn btn-danger btn-sm" id="btnTopCancelVeh" onclick="openQuickOrBatchCancelModal()">🗑️ Hủy xe &amp; Hoàn tiền</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="runPurgeCancelledFromDataXe()" title="Quét xóa các dòng xe đã hủy còn tồn đọng hoặc bị APIXE đồng bộ ngược trong DataXe">🧹 Quét dọn xe hủy còn sót</button>
               <button type="button" class="btn btn-warning btn-sm" id="btnSendReminders" onclick="sendSelectedReminders()">Gửi mail nhắc xe quá hạn đã chọn</button>
             </div>
           </div>
@@ -800,6 +801,7 @@
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <input type="text" id="filterCancelTabSearch" class="form-control" style="max-width:250px;" placeholder="Tìm Số thẻ cũ, MSSV, Họ tên..." oninput="renderTabCancelRefund()">
+              <button type="button" class="btn btn-outline btn-sm" onclick="runPurgeCancelledFromDataXe()">🧹 Quét dọn xe hủy còn sót trong DataXe</button>
               <button type="button" class="btn btn-ev btn-sm" onclick="exportCancelledVehiclesExcel()">📥 Xuất Excel danh sách hủy xe &amp; hoàn tiền (.xls)</button>
             </div>
           </div>
@@ -1729,6 +1731,6 @@
   <div id="toast" class="toast"></div>
 
   <script src="./config.js"></script>
-  <script src="./app.js?v=6.7.0"></script>
+  <script src="./app.js?v=6.8.0"></script>
 </body>
 </html>

@@ -2612,6 +2612,66 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       $cls('cancelVehicleModal').add('show');
     }
 
+    async function handlePostCancelResponse(res, targetCardsList, ngayHuyVn, lyDo) {
+      const normTargets = (targetCardsList || []).map(c => normCard(c)).filter(Boolean);
+      const returnedVehicles = Array.isArray(res.vehicles) ? res.vehicles : [];
+      const stillInReturned = returnedVehicles.some(v =>
+        normTargets.includes(normCard(v.soTheXe)) || v.trangThaiXe === 'DA_HUY'
+      );
+      const isLegacyGasBackend = !Array.isArray(res.cancelledVehicles) || stillInReturned;
+
+      STATE.vehicles = returnedVehicles.filter(v =>
+        v.trangThaiXe !== 'DA_HUY' && !normTargets.includes(normCard(v.soTheXe))
+      );
+      if (Array.isArray(res.cancelledVehicles)) {
+        STATE.cancelledVehicles = res.cancelledVehicles;
+      }
+      if (Array.isArray(res.transactions)) {
+        STATE.transactions = res.transactions;
+      }
+      if (res.apiXePreview) STATE.apiXePreview = res.apiXePreview;
+
+      updateCancelledCountBadge();
+      rebuildDatalists();
+      renderZoneCapacityStats();
+      renderVehicles();
+      renderCancelledVehiclesModalTable();
+      renderTabCancelRefund();
+      renderRoomsTab();
+      renderTransactions();
+
+      if (isLegacyGasBackend) {
+        await openConfirmModal(
+          '⚠️ CẢNH BÁO QUAN TRỌNG: Máy chủ Google Apps Script của bạn đang chạy phiên bản Code.gs cũ (chưa chọn "Phiên bản mới" khi Triển khai), nên trên Google Sheets dòng xe chỉ mới đổi trạng thái DA_HUY chứ chưa xóa vật lý khỏi sheet DataXe!\n\n👉 Cách khắc phục dứt điểm (1 lần duy nhất):\n1. Mở Apps Script, dán đè toàn bộ tệp Code.gs V6.8 mới nhất và bấm Lưu (Ctrl+S).\n2. Bấm Triển khai -> Quản lý bản triển khai -> Bấm biểu tượng Bút chì (Sửa) -> Mục Phiên bản chọn "Phiên bản mới" -> Triển khai.\n3. Quay lại Web bấm nút "🧹 Quét dọn xe hủy còn sót" để xóa sạch toàn bộ xe hủy cũ khỏi DataXe.'
+        );
+      }
+    }
+
+    async function runPurgeCancelledFromDataXe() {
+      showToast('🧹 Đang quét dọn các dòng xe đã hủy còn sót trong sheet DataXe...');
+      const res = await apiCall('purgeCancelledFromDataXe', {});
+      if (!res || (!res.ok && String(res.message || '').includes('Hành động không được phép'))) {
+        await openConfirmModal(
+          '⚠️ Google Apps Script của bạn chưa được cập nhật lên bản Code.gs V6.8 mới nhất!\n\nVui lòng dán tệp Code.gs V6.8 vào Apps Script, sau đó bấm: Triển khai -> Quản lý bản triển khai -> Sửa (✏️) -> Chọn "Phiên bản mới" -> Triển khai.'
+        );
+        return;
+      }
+      showToast(res.message || 'Đã hoàn tất quét dọn DataXe.');
+      if (res.ok) {
+        STATE.vehicles = (res.vehicles || []).filter(v => v.trangThaiXe !== 'DA_HUY');
+        if (Array.isArray(res.cancelledVehicles)) STATE.cancelledVehicles = res.cancelledVehicles;
+        if (Array.isArray(res.transactions)) STATE.transactions = res.transactions;
+        if (res.apiXePreview) STATE.apiXePreview = res.apiXePreview;
+        updateCancelledCountBadge();
+        rebuildDatalists();
+        renderZoneCapacityStats();
+        renderVehicles();
+        renderCancelledVehiclesModalTable();
+        renderTabCancelRefund();
+        renderTransactions();
+      }
+    }
+
     async function submitCancelVehicle() {
       let soTheXe = document.getElementById('cancelSoTheXe').value;
       const bienSoXe = document.getElementById('cancelBienSoXe').value;
@@ -2620,23 +2680,29 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       const lyDo = document.getElementById('cancelLyDo').value.trim();
 
       if (!ngayHuyIso) return showToast('Vui lòng chọn Ngày hủy xe để tính hoàn tiền.');
+      const ngayHuyVn = isoToVn(ngayHuyIso);
       let res;
+      let targetCardsList = [];
       if (soTheXe === '__BATCH__' && _BATCH_CANCEL_CARDS.length > 0) {
+        targetCardsList = _BATCH_CANCEL_CARDS.slice();
         res = await apiCall('cancelBatchVehicles', {
           soTheXes: _BATCH_CANCEL_CARDS,
-          ngayHuy: isoToVn(ngayHuyIso),
+          ngayHuy: ngayHuyVn,
           lyDo
         });
       } else {
+        let matchedVeh = soTheXe ? findActiveVehicleByQuery(soTheXe) : null;
         if (!soTheXe) {
-          const picked = findActiveVehicleByQuery(document.getElementById('inpCancelModalPicker').value);
-          if (picked) soTheXe = picked.soTheXe;
+          matchedVeh = findActiveVehicleByQuery(document.getElementById('inpCancelModalPicker').value);
+          if (matchedVeh) soTheXe = matchedVeh.soTheXe;
         }
         if (!soTheXe) return showToast('Vui lòng chọn xe cần hủy.');
+        targetCardsList = [soTheXe];
         res = await apiCall('cancelVehicle', {
           soTheXe,
+          mssv: matchedVeh ? (matchedVeh.mssv || '') : '',
           bienSoXe,
-          ngayHuy: isoToVn(ngayHuyIso),
+          ngayHuy: ngayHuyVn,
           tienHoanTra,
           lyDo
         });
@@ -2644,19 +2710,10 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       showToast(res.message);
       if (res.ok) {
         _BATCH_CANCEL_CARDS = [];
-        STATE.vehicles = res.vehicles || [];
-        if (Array.isArray(res.cancelledVehicles)) STATE.cancelledVehicles = res.cancelledVehicles;
-        if (res.apiXePreview) STATE.apiXePreview = res.apiXePreview;
         closeModal('cancelVehicleModal');
         const chkAllV = document.getElementById('chkAllVeh');
         if (chkAllV) chkAllV.checked = false;
-        updateCancelledCountBadge();
-        rebuildDatalists();
-        renderZoneCapacityStats();
-        renderVehicles();
-        renderCancelledVehiclesModalTable();
-        renderTabCancelRefund();
-        renderRoomsTab();
+        await handlePostCancelResponse(res, targetCardsList, ngayHuyVn, lyDo);
       }
     }
 
@@ -2704,29 +2761,22 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       );
       if (!ok) return;
 
+      const ngayHuyVn = isoToVn(ngayHuyIso);
       const res = await apiCall('cancelVehicle', {
         soTheXe: v.soTheXe,
+        mssv: v.mssv || '',
         bienSoXe: v.bienSoXe || '',
-        ngayHuy: isoToVn(ngayHuyIso),
+        ngayHuy: ngayHuyVn,
         tienHoanTra,
         lyDo
       });
       showToast(res.message);
       if (res.ok) {
-        STATE.vehicles = res.vehicles || [];
-        if (Array.isArray(res.cancelledVehicles)) STATE.cancelledVehicles = res.cancelledVehicles;
-        if (res.apiXePreview) STATE.apiXePreview = res.apiXePreview;
         document.getElementById('tabCancelLookupInput').value = '';
         document.getElementById('tabCancelTienHoan').value = '';
         document.getElementById('tabCancelLyDo').value = '';
         onTabCancelLookupChange();
-        updateCancelledCountBadge();
-        rebuildDatalists();
-        renderZoneCapacityStats();
-        renderVehicles();
-        renderCancelledVehiclesModalTable();
-        renderTabCancelRefund();
-        renderRoomsTab();
+        await handlePostCancelResponse(res, [v.soTheXe], ngayHuyVn, lyDo);
       }
     }
 
@@ -3057,7 +3107,9 @@ const TOKEN_KEY = 'KTX_HCMUE_FEE_SESSION_V52';
       tbody.innerHTML = list.map(r => {
         const stHtml = r.syncState === 'NEW_TO_SYNC'
           ? '<span class="badge badge-service">🆕 MSSV mới &rarr; Sẽ đồng bộ &amp; tạo phiếu</span>'
-          : `<span class="badge badge-paid">✅ Đã có trong DataXe ${r.thuDenNgay ? ('(Hạn: ' + esc(r.thuDenNgay) + ')') : '(Xe mới chưa thu)'}</span>`;
+          : (r.syncState === 'CANCELLED_SKIP'
+              ? '<span class="badge badge-unpaid">🗑️ Đã hủy xe (DanhSachHuyXe) &rarr; Chặn đồng bộ lại</span>'
+              : `<span class="badge badge-paid">✅ Đã có trong DataXe ${r.thuDenNgay ? ('(Hạn: ' + esc(r.thuDenNgay) + ')') : '(Xe mới chưa thu)'}</span>`);
         return `
           <tr>
             <td>${r.soTheXe && !r.soTheXe.startsWith('(') ? cardTagHtml(r.soTheXe) : `<span style="font-size:11.5px;color:var(--muted);">${esc(r.soTheXe)}</span>`}</td>
